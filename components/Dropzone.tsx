@@ -27,6 +27,8 @@ type DropzoneProps = {
   /** Allowed extensions, lowercase, without the dot. */
   accepted?: string[];
   multiple?: boolean;
+  /** Show a message for rejected files. Defaults to true. */
+  showErrors?: boolean;
 };
 
 function extensionOf(name: string): string {
@@ -39,6 +41,7 @@ export default function Dropzone({
   maxBytes = 200 * MB,
   accepted = DEFAULT_ACCEPTED,
   multiple = true,
+  showErrors = true,
 }: DropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -104,7 +107,7 @@ export default function Dropzone({
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
-        aria-describedby={errors.length > 0 ? errorId : undefined}
+        aria-describedby={showErrors && errors.length > 0 ? errorId : undefined}
         className={`flex w-full flex-col items-center rounded-3xl border-2 border-dashed px-6 py-12 text-center shadow-[0_20px_50px_-30px_rgba(24,24,27,0.25)] transition focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent sm:py-14 ${
           dragging
             ? "border-accent bg-accent-soft/40"
@@ -152,7 +155,7 @@ export default function Dropzone({
       />
 
       <div id={errorId} aria-live="polite">
-        {errors.length > 0 && (
+        {showErrors && errors.length > 0 && (
           <ul className="mt-4 space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900">
             {errors.map((msg) => (
               <li key={msg}>{msg}</li>
