@@ -17,13 +17,11 @@ import CompareSlider from "../_components/CompareSlider";
 
 // ---------- Settings ----------
 
-type Preset = "smallest" | "balanced" | "best";
-
-const PRESETS: { id: Preset; label: string; hint: string; quality: number }[] = [
-  { id: "smallest", label: "Smallest file", hint: "Great for email and messages", quality: 0.5 },
-  { id: "balanced", label: "Balanced", hint: "Looks the same, much smaller", quality: 0.75 },
-  { id: "best", label: "Best quality", hint: "Hardly any change", quality: 0.9 },
-];
+// The slider runs from QUALITY_MIN to 100%. Below ~40% photos start to
+// look noticeably blocky, so we don't go lower.
+const QUALITY_MIN = 40;
+const QUALITY_MAX = 100;
+const QUALITY_DEFAULT = (QUALITY_MIN + QUALITY_MAX) / 2; // the middle: 70%
 
 const FORMATS: { id: OutputFormat; label: string }[] = [
   { id: "original", label: "Keep the same type" },
@@ -33,7 +31,7 @@ const FORMATS: { id: OutputFormat; label: string }[] = [
 ];
 
 const DEFAULT_SETTINGS: CompressSettings = {
-  quality: 0.75,
+  quality: QUALITY_DEFAULT / 100,
   maxWidth: null,
   maxHeight: null,
   format: "original",
@@ -109,7 +107,6 @@ function parseSide(value: string): number | null {
 export default function CompressTool() {
   const [items, setItems] = useState<Item[]>([]);
   const [settings, setSettings] = useState<CompressSettings>(DEFAULT_SETTINGS);
-  const [preset, setPreset] = useState<Preset | "custom">("balanced");
   const [widthText, setWidthText] = useState("");
   const [heightText, setHeightText] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -283,33 +280,38 @@ export default function CompressTool() {
         <h2 className="text-base font-semibold tracking-tight text-zinc-900">
           How small should they be?
         </h2>
-        <div role="radiogroup" aria-label="Compression level" className="mt-4 grid gap-2 sm:grid-cols-3">
-          {PRESETS.map((p) => {
-            const active = preset === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => {
-                  setPreset(p.id);
-                  updateSettings({ quality: p.quality });
-                }}
-                className={`rounded-xl border px-4 py-3 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                  active
-                    ? "border-accent bg-accent-soft/50"
-                    : "border-zinc-200 hover:border-zinc-300"
-                }`}
-              >
-                <span className={`block text-sm font-semibold ${active ? "text-accent-strong" : "text-zinc-900"}`}>
-                  {p.label}
-                </span>
-                <span className="mt-0.5 block text-xs text-zinc-500">{p.hint}</span>
-              </button>
-            );
-          })}
+        <div className={`mt-4 ${pngOnly ? "opacity-50" : ""}`}>
+          <div className="flex items-baseline justify-between">
+            <label htmlFor="quality" className="text-sm font-medium text-zinc-900">
+              Quality
+            </label>
+            <span className="text-sm font-semibold tabular-nums text-zinc-900">
+              {pngOnly ? "—" : `${Math.round(settings.quality * 100)}%`}
+            </span>
+          </div>
+          <input
+            id="quality"
+            type="range"
+            min={QUALITY_MIN}
+            max={QUALITY_MAX}
+            step={1}
+            value={Math.round(settings.quality * 100)}
+            disabled={pngOnly}
+            aria-describedby="quality-hint"
+            aria-valuetext={`${Math.round(settings.quality * 100)}% quality`}
+            onChange={(e) => updateSettings({ quality: Number(e.target.value) / 100 })}
+            className="mt-2 w-full accent-accent disabled:cursor-not-allowed"
+          />
+          <div className="mt-1 flex justify-between text-xs text-zinc-500" aria-hidden="true">
+            <span>Smaller file</span>
+            <span>Better quality</span>
+          </div>
         </div>
+        <p id="quality-hint" className="mt-2 text-xs text-zinc-500">
+          {pngOnly
+            ? "You've chosen PNG, which keeps every detail, so quality can't be changed. Pick JPG or WebP under More options for a smaller file."
+            : "Most people can't see a difference above 70%."}
+        </p>
 
         <label className="mt-5 flex items-start gap-3 text-sm">
           <input
@@ -332,35 +334,6 @@ export default function CompressTool() {
           </summary>
 
           <div className="mt-4 grid gap-5 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <label htmlFor="quality" className="flex justify-between text-sm font-medium text-zinc-900">
-                Quality
-                <span className="tabular-nums text-zinc-500">
-                  {Math.round(settings.quality * 100)}%
-                </span>
-              </label>
-              <input
-                id="quality"
-                type="range"
-                min={10}
-                max={100}
-                step={1}
-                value={Math.round(settings.quality * 100)}
-                disabled={pngOnly}
-                onChange={(e) => {
-                  const q = Number(e.target.value) / 100;
-                  setPreset(PRESETS.find((p) => p.quality === q)?.id ?? "custom");
-                  updateSettings({ quality: q });
-                }}
-                className="mt-2 w-full accent-accent disabled:opacity-40"
-              />
-              <p className="mt-1 text-xs text-zinc-500">
-                {pngOnly
-                  ? "PNG keeps every detail, so quality doesn't apply."
-                  : "Lower means a smaller file. Most people can't see a difference above 70%."}
-              </p>
-            </div>
-
             <div>
               <label htmlFor="max-width" className="text-sm font-medium text-zinc-900">
                 Max width (pixels)
