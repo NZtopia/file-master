@@ -19,14 +19,20 @@ export const DEFAULT_ACCEPTED = [
 // Extensions that are accepted as aliases of a badge above.
 const ALIASES: Record<string, string> = { jpeg: "jpg", markdown: "md" };
 
+export type RejectedFile = { file: File; reason: "type" | "size" };
+
 type DropzoneProps = {
   /** Called with the files that passed validation. Nothing is uploaded. */
   onFiles: (files: File[]) => void;
+  /** Called with the files that failed validation, and why. */
+  onReject?: (rejected: RejectedFile[]) => void;
   /** Maximum size per file, in bytes. Defaults to 200 MB. */
   maxBytes?: number;
   /** Allowed extensions, lowercase, without the dot. */
   accepted?: string[];
   multiple?: boolean;
+  /** Show a message for rejected files. Defaults to true. */
+  showErrors?: boolean;
 };
 
 function extensionOf(name: string): string {
@@ -36,9 +42,11 @@ function extensionOf(name: string): string {
 
 export default function Dropzone({
   onFiles,
+  onReject,
   maxBytes = 200 * MB,
   accepted = DEFAULT_ACCEPTED,
   multiple = true,
+  showErrors = true,
 }: DropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -59,22 +67,26 @@ export default function Dropzone({
 
     const ok: File[] = [];
     const problems: string[] = [];
+    const rejected: RejectedFile[] = [];
 
     for (const file of incoming) {
       if (!accepted.includes(extensionOf(file.name))) {
         problems.push(
           `“${file.name}” isn't a file type we support yet.`,
         );
+        rejected.push({ file, reason: "type" });
       } else if (file.size > maxBytes) {
         problems.push(
           `“${file.name}” is ${formatBytes(file.size)}, which is over the ${maxLabel} limit. Try a smaller copy.`,
         );
+        rejected.push({ file, reason: "size" });
       } else {
         ok.push(file);
       }
     }
 
     setErrors(problems);
+    if (rejected.length > 0) onReject?.(rejected);
     if (ok.length > 0) onFiles(ok);
   }
 
@@ -104,7 +116,7 @@ export default function Dropzone({
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
-        aria-describedby={errors.length > 0 ? errorId : undefined}
+        aria-describedby={showErrors && errors.length > 0 ? errorId : undefined}
         className={`flex w-full flex-col items-center rounded-3xl border-2 border-dashed px-6 py-12 text-center shadow-[0_20px_50px_-30px_rgba(24,24,27,0.25)] transition focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent sm:py-14 ${
           dragging
             ? "border-accent bg-accent-soft/40"
@@ -152,7 +164,7 @@ export default function Dropzone({
       />
 
       <div id={errorId} aria-live="polite">
-        {errors.length > 0 && (
+        {showErrors && errors.length > 0 && (
           <ul className="mt-4 space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-900">
             {errors.map((msg) => (
               <li key={msg}>{msg}</li>
