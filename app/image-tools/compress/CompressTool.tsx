@@ -255,7 +255,7 @@ export default function CompressTool() {
   const working = items.filter((it) => it.status === "working").length;
   const before = done.reduce((n, it) => n + it.file.size, 0);
   const after = done.reduce((n, it) => n + it.result!.blob.size, 0);
-  const savedPct = before > 0 ? Math.round((1 - after / before) * 100) : 0;
+  const saved = before - after;
   const pngOnly = settings.format === "png";
 
   return (
@@ -409,8 +409,8 @@ export default function CompressTool() {
               {done.length > 0 && (
                 <p className="text-sm text-zinc-500">
                   {formatBytes(before)} → {formatBytes(after)}
-                  {savedPct > 0 && (
-                    <span className="font-medium text-emerald-700"> · {savedPct}% smaller</span>
+                  {saved > 0 && (
+                    <span className="font-medium text-emerald-700"> · {formatBytes(saved)} smaller</span>
                   )}
                 </p>
               )}
@@ -472,7 +472,15 @@ function ResultRow({
   const thumb = item.originalUrl ?? result?.previewUrl ?? result?.url ?? null;
   const beforeSrc = item.originalUrl ?? result?.previewUrl;
   const kept = result?.notes.some((n) => n.startsWith("kept-original"));
-  const pct = result ? Math.round((1 - result.blob.size / file.size) * 100) : 0;
+  // Bytes saved (negative if the new file is bigger).
+  const diff = result ? file.size - result.blob.size : 0;
+  const badge = kept
+    ? "Kept original"
+    : diff > 0
+      ? `${formatBytes(diff)} smaller`
+      : diff < 0
+        ? `${formatBytes(-diff)} bigger`
+        : "Same size";
   const resized =
     result && (result.width !== result.originalWidth || result.height !== result.originalHeight);
   const canCompare = status !== "error" && !!result && !!beforeSrc;
@@ -522,12 +530,12 @@ function ResultRow({
         {result && status !== "error" && (
           <span
             className={`hidden shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold sm:inline ${
-              kept || pct <= 0
+              kept || diff <= 0
                 ? "bg-zinc-100 text-zinc-600"
                 : "bg-emerald-50 text-emerald-700"
             }`}
           >
-            {kept ? "Kept original" : pct > 0 ? `${pct}% smaller` : `${-pct}% bigger`}
+            {badge}
           </span>
         )}
 
