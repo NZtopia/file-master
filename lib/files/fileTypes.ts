@@ -12,6 +12,7 @@ import {
   detectPdf,
   detectPng,
   detectPptx,
+  detectText,
   detectWav,
   detectWebp,
   type Detector,
@@ -28,6 +29,11 @@ export interface FileTypeDefinition {
   readonly extensions: readonly string[];
   readonly mime: string;
   readonly detect: Detector;
+  /**
+   * A fallback has no signature of its own (plain text). It is only tried
+   * when no other detector recognised the file, not even as damaged.
+   */
+  readonly fallback?: boolean;
 }
 
 function freezeRegistry<const T extends readonly FileTypeDefinition[]>(types: T): T {
@@ -61,6 +67,8 @@ export const FILE_TYPES = freezeRegistry([
   // Audio
   { id: "mp3", label: "MP3", category: "audio", extensions: ["mp3"], mime: "audio/mpeg", detect: detectMp3 },
   { id: "wav", label: "WAV", category: "audio", extensions: ["wav"], mime: "audio/wav", detect: detectWav },
+  // Text (fallback: identified by elimination, see detectText)
+  { id: "txt", label: "Text", category: "document", extensions: ["txt"], mime: "text/plain", detect: detectText, fallback: true },
 ] as const satisfies readonly FileTypeDefinition[]);
 
 export type FileTypeId = (typeof FILE_TYPES)[number]["id"];

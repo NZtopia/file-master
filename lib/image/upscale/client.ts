@@ -1,0 +1,131 @@
+import type {
+  AiMethod,
+  OutputType,
+  UpscaleErrorCode,
+  UpscaleMethod,
+  UpscaleScale,
+  UpscaleStage,
+  WorkerRequest,
+  WorkerResponse,
+} from "./types";
+
+export type UpscaleResult = {
+  blob: Blob;
+  width: number;
+  height: number;
+  originalWidth: number;
+  originalHeight: number;
+  backend: string;
+};
+
+export type UpscaleHandlers = {
+  onStage: (stage: UpscaleStage) => void;
+  onDownload: (loaded: number, total: number) => void;
+  onProgress: (done: number, total: number) => void;
+  onDone: (result: UpscaleResult) => void;
+  onError: (error: UpscaleErrorCode) => void;
+};
+
+function spawn(): Worker {
+  return new Worker(new URL("./upscale.worker.ts", import.meta.url), { type: "module" });
+}
+
+/**
+ * One upscale in its own Web Worker. Cancelling stops the worker straight
+ * away, even in the middle of the AI's work.
+ */
+export class UpscaleJob {
+  private worker: Worker;
+  private pendingEncode: ((blob: Blob | null) => void) | null = null;
+  private finished = false;
+
+  constructor(file: File, method: UpscaleMethod, scale: UpscaleScale, private handlers: UpscaleHandlers) {
+    this.worker = spawn();
+    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => this.handle(event.data);
+    this.worker.onerror = (event) => {
+      // The worker itself crashed, almost always from running out of memory.
+      event.preventDefault();
+      this.fail("out-of-memory");
+    };
+    const request: WorkerRequest = { type: "upscale", file, method, scale };
+    this.worker.postMessage(request);
+  }
+
+  private handle(msg: WorkerResponse) {
+    switch (msg.type) {
+      case "stage":
+        this.handlers.onStage(msg.stage);
+        break;
+      case "download":
+        this.handlers.onDownload(msg.loaded, msg.total);
+        break;
+      case "progress":
+        this.handlers.onProgress(msg.done, msg.total);
+        break;
+      case "done":
+        this.finished = true;
+        this.handlers.onDone(msg);
+        break;
+      case "encoded":
+        this.pendingEncode?.(msg.blob);
+        this.pendingEncode = null;
+        break;
+      case "error":
+        if (this.pendingEncode) {
+          this.pendingEncode(null);
+          this.pendingEncode = null;
+        } else {
+          this.fail(msg.error);
+        }
+        break;
+    }
+  }
+
+  private fail(error: UpscaleErrorCode) {
+    if (this.finished) return;
+    this.finished = true;
+    this.handlers.onError(error);
+    this.worker.terminate();
+  }
+
+  /** Re-save the finished picture as PNG or JPG. */
+  encode(format: OutputType): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      this.pendingEncode = resolve;
+      const request: WorkerRequest = { type: "encode", format };
+      this.worker.postMessage(request);
+    });
+  }
+
+  /** Stop now (Cancel button), or free memory when done with the result. */
+  dispose() {
+    this.finished = true;
+    this.pendingEncode?.(null);
+    this.worker.terminate();
+  }
+}
+
+/** Download an AI option's files ahead of time, so it works offline later. */
+export function prepareOffline(
+  method: AiMethod,
+  onProgress: (loaded: number, total: number) => void,
+): { done: Promise<boolean>; cancel: () => void } {
+  const worker = spawn();
+  let settle: (ok: boolean) => void = () => {};
+  const done = new Promise<boolean>((resolve) => {
+    settle = (ok) => {
+      worker.terminate();
+      resolve(ok);
+    };
+  });
+  worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    const msg = event.data;
+    if (msg.type === "download") onProgress(msg.loaded, msg.total);
+    else if (msg.type === "prepared") settle(true);
+    else if (msg.type === "error") settle(false);
+  };
+  worker.onerror = () => settle(false);
+  const request: WorkerRequest = { type: "prepare", method };
+  worker.postMessage(request);
+  return { done, cancel: () => settle(false) };
+}

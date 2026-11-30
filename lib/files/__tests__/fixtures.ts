@@ -82,7 +82,9 @@ export const heic = () => ftyp("heic", ["mif1", "heic"]);
 
 export function pdf(opts: { version?: string; ending?: Part } = {}) {
   const body = "1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n";
-  return bytes(`%PDF-${opts.version ?? "1.7"}\n`, body, opts.ending ?? "%%EOF\n");
+  // Line 2 is the binary comment real PDF writers add (bytes >= 0x80) so
+  // tools treat the file as binary; it also keeps it from looking like text.
+  return bytes(`%PDF-${opts.version ?? "1.7"}\n`, "%\xE2\xE3\xCF\xD3\n", body, opts.ending ?? "%%EOF\n");
 }
 
 interface ZipOptions {
@@ -165,6 +167,12 @@ export const wav = (before: Uint8Array = zeros(0)) =>
     "WAVE",
     bytes(before, "fmt ", u32le(16), [1, 0, 2, 0], u32le(44100), u32le(176400), [4, 0, 16, 0], "data", u32le(8), zeros(8)),
   );
+
+// --- Text ------------------------------------------------------------------
+
+/** UTF-8 encode a string (unlike `bytes`, which writes Latin-1). */
+export const utf8 = (s: string) => new TextEncoder().encode(s);
+export const txt = () => utf8("Meeting notes\r\n\t- Café ☕ at 10:00\n- Ship it 🚀\f\n");
 
 // --- Hostile ---------------------------------------------------------------
 

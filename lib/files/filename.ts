@@ -30,6 +30,22 @@ function isForbiddenChar(code: number): boolean {
 }
 
 /**
+ * A version of a (possibly hostile) filename that is safe to show as
+ * plain text: hidden / direction-changing characters become "�" so a
+ * name can't visually disguise itself in an error message.
+ * Still render it as text, never as HTML.
+ */
+export function filenameForDisplay(name: unknown, maxLength = 80): string {
+  const raw = typeof name === "string" ? name : "";
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    out += isForbiddenChar(raw.charCodeAt(i)) ? "�" : raw[i];
+  }
+  if (out.length === 0) return "(unnamed file)";
+  return out.length > maxLength ? `${out.slice(0, maxLength - 1)}…` : out;
+}
+
+/**
  * Validates a filename and returns its LAST extension, lowercased.
  * "photo.png.exe" -> "exe".
  */
