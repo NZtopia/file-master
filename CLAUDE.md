@@ -18,3 +18,7 @@
 - Plan before writing code for anything non-trivial, and wait for approval
 - Explain what you changed and why
 - Keep changes small and focused so they're easy to review
+
+## Ownership
+- Only edit files in the folders for the current task
+- Ask before changing shared files (app/layout.tsx, components/, package.json)
