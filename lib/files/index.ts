@@ -26,6 +26,7 @@ export {
 export { validateFile } from "./validate";
 export {
   checkFilename,
+  filenameForDisplay,
   MAX_FILENAME_LENGTH,
   type FilenameCheck,
   type FilenameIssue,

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkFilename,
   createFilePolicy,
+  filenameForDisplay,
   FILE_TYPES,
   MAX_FILE_BYTES,
   validateFile,
@@ -64,6 +65,13 @@ describe("filename checks", () => {
   it("over 255 characters -> rejected", async () => {
     expect(await named(`${"a".repeat(252)}.png`)).toMatchObject({ code: "INVALID_FILENAME" });
     expect(await named(`${"a".repeat(251)}.png`)).toMatchObject({ ok: true });
+  });
+
+  it("filenameForDisplay neutralises hidden characters and long names", () => {
+    expect(filenameForDisplay("photo‮gnp.exe")).toBe("photo�gnp.exe");
+    expect(filenameForDisplay("a\0b")).toBe("a�b");
+    expect(filenameForDisplay("")).toBe("(unnamed file)");
+    expect(filenameForDisplay(`${"x".repeat(100)}.png`)).toHaveLength(80);
   });
 
   it("checkFilename returns the lowercased last extension", () => {
@@ -168,7 +176,7 @@ describe("registry", () => {
 
   it("contains exactly the allowlist", () => {
     expect(FILE_TYPES.map((t) => t.id)).toEqual([
-      "webp", "jpg", "png", "heic", "pdf", "pptx", "mp4", "mov", "avi", "mp3", "wav",
+      "webp", "jpg", "png", "heic", "pdf", "pptx", "mp4", "mov", "avi", "mp3", "wav", "txt",
     ]);
   });
 

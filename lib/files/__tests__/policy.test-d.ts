@@ -16,6 +16,9 @@ test("createFilePolicy only accepts ids from the registry", () => {
 
   expectTypeOf<"exe">().not.toExtend<FileTypeId>();
   expectTypeOf<FileTypeId>().toEqualTypeOf<
-    "webp" | "jpg" | "png" | "heic" | "pdf" | "pptx" | "mp4" | "mov" | "avi" | "mp3" | "wav"
+    "webp" | "jpg" | "png" | "heic" | "pdf" | "pptx" | "mp4" | "mov" | "avi" | "mp3" | "wav" | "txt"
   >();
+
+  // @ts-expect-error -- Markdown is deliberately not on the allowlist.
+  createFilePolicy(["md"]);
 });

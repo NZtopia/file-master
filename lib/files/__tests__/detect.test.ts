@@ -8,7 +8,7 @@ import {
 } from "../index";
 import {
   avi, bytes, exe, file, ftyp, heic, jpg, mov, mp3, mp4, pdf, png, pptx,
-  PPTX_ENTRIES, randomBytes, riff, u32be, wav, webp, zeros, zip,
+  PPTX_ENTRIES, randomBytes, riff, txt, u32be, wav, webp, zeros, zip,
 } from "./fixtures";
 
 const everything = createFilePolicy(FILE_TYPES.map((t) => t.id));
@@ -27,6 +27,7 @@ const VALID: [FileTypeId, string, () => Uint8Array][] = [
   ["avi", "avi", avi],
   ["mp3", "mp3", mp3],
   ["wav", "wav", () => wav()],
+  ["txt", "txt", txt],
 ];
 
 describe("valid minimal header for every allowed type", () => {

@@ -519,3 +519,117 @@ export const detectPptx: Detector = async (ctx) => {
   if (hasMacros) return unsupported("macroPresentation");
   return MATCH;
 };
+
+// ---------------------------------------------------------------------------
+// TXT: plain text has no signature, so it is identified by elimination.
+// The registry marks it as a FALLBACK: it is only tried when no other
+// detector recognised anything (not even a damaged file), so a PDF named
+// .txt is a mismatch, never "text".
+//
+// Accepted: ASCII and UTF-8 (with or without a BOM). Rejected: null bytes,
+// control characters other than tab / LF / CR / FF (C0, DEL and C1), and
+// any invalid UTF-8 (overlongs, surrogates, > U+10FFFF). UTF-16/32 are
+// rejected — their BOMs and null bytes fail these rules.
+//
+// Limitation: only the first and last 4 KB are sampled, so binary data in
+// the middle of a large file is not seen. Anything that processes text
+// files must treat them strictly as text: never execute them or render
+// them as HTML.
+
+const TEXT_SAMPLE_BYTES = 4096;
+
+function isAllowedAscii(c: number): boolean {
+  if (c === 0x09 || c === 0x0a || c === 0x0c || c === 0x0d) return true;
+  return c >= 0x20 && c !== 0x7f;
+}
+
+/**
+ * Validates b[from, to) as UTF-8 text. `fromFileStart` / `toFileEnd` say
+ * whether the sample boundaries are real file boundaries; if not, a
+ * multi-byte character cut in half by the sample window is tolerated.
+ */
+function isTextSample(
+  b: Uint8Array,
+  from: number,
+  to: number,
+  fromFileStart: boolean,
+  toFileEnd: boolean,
+): boolean {
+  let i = from;
+  if (!fromFileStart) {
+    // Skip up to 3 continuation bytes belonging to a character cut off
+    // at the start of the window.
+    let skipped = 0;
+    while (i < to && skipped < 3 && (b[i] & 0xc0) === 0x80) {
+      i++;
+      skipped++;
+    }
+  }
+
+  while (i < to) {
+    const c = b[i];
+    if (c < 0x80) {
+      if (!isAllowedAscii(c)) return false;
+      i++;
+      continue;
+    }
+
+    // Lead byte: sequence length and the valid range of the FIRST
+    // continuation byte (this is what rules out overlongs, surrogates
+    // and code points above U+10FFFF).
+    let extra: number;
+    let lo = 0x80;
+    let hi = 0xbf;
+    if (c >= 0xc2 && c <= 0xdf) {
+      extra = 1; // C2 80–C2 9F (C1 controls) is rejected after the loop below
+    } else if (c === 0xe0) {
+      extra = 2;
+      lo = 0xa0;
+    } else if ((c >= 0xe1 && c <= 0xec) || c === 0xee || c === 0xef) {
+      extra = 2;
+    } else if (c === 0xed) {
+      extra = 2;
+      hi = 0x9f; // no UTF-16 surrogates
+    } else if (c === 0xf0) {
+      extra = 3;
+      lo = 0x90;
+    } else if (c >= 0xf1 && c <= 0xf3) {
+      extra = 3;
+    } else if (c === 0xf4) {
+      extra = 3;
+      hi = 0x8f; // max U+10FFFF
+    } else {
+      return false; // stray continuation byte, C0/C1 overlong lead, or F5–FF
+    }
+
+    for (let k = 1; k <= extra; k++) {
+      if (i + k >= to) {
+        // Character runs past the window: fine if the file continues.
+        return !toFileEnd;
+      }
+      const cont = b[i + k];
+      const min = k === 1 ? lo : 0x80;
+      const max = k === 1 ? hi : 0xbf;
+      if (cont < min || cont > max) return false;
+    }
+    if (c === 0xc2 && b[i + 1] <= 0x9f) return false; // C1 control
+    i += extra + 1;
+  }
+  return true;
+}
+
+export const detectText: Detector = async (ctx) => {
+  const { head, size } = ctx;
+  const bom = head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0;
+  if (!isTextSample(head, bom, head.length, true, head.length === size)) return NO;
+
+  if (size > head.length) {
+    const tailStart = Math.max(head.length, size - TEXT_SAMPLE_BYTES);
+    const tail = await ctx.read(tailStart, size);
+    if (!tail) return CORRUPT;
+    // The tail never starts at a guaranteed character boundary (it may
+    // continue a character the head cut in half).
+    if (!isTextSample(tail, 0, tail.length, false, true)) return NO;
+  }
+  return MATCH;
+};
