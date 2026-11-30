@@ -22,3 +22,9 @@
 ## Ownership
 - Only edit files in the folders for the current task
 - Ask before changing shared files (app/layout.tsx, components/, package.json)
+
+## Git rules
+- Never commit or push directly to main
+- Stay on the current branch; don't switch or create branches unless asked
+- Only push the current branch, and only when asked
+- Before committing, show which branch you're on
