@@ -25,8 +25,18 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   try {
     if (msg.type === "encode") {
       if (!result) throw new UpscaleError("failed");
+      let source = result;
+      if (msg.format === "jpeg") {
+        // JPG can't be see-through: put the picture on white first, not black.
+        source = new OffscreenCanvas(result.width, result.height);
+        const ctx = source.getContext("2d");
+        if (!ctx) throw new UpscaleError("out-of-memory");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, source.width, source.height);
+        ctx.drawImage(result, 0, 0);
+      }
       const type = msg.format === "png" ? "image/png" : "image/jpeg";
-      const blob = await result.convertToBlob({ type, quality: 0.92 });
+      const blob = await source.convertToBlob({ type, quality: 0.92 });
       post({ type: "encoded", blob, format: msg.format });
     } else if (msg.type === "prepare") {
       await getFiles(FILES[msg.method], (loaded, total) => post({ type: "download", loaded, total }));

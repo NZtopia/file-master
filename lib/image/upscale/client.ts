@@ -41,11 +41,17 @@ export class UpscaleJob {
 
   constructor(file: File, method: UpscaleMethod, scale: UpscaleScale, private handlers: UpscaleHandlers) {
     this.worker = spawn();
-    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => this.handle(event.data);
+    let heard = false;
+    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      heard = true;
+      this.handle(event.data);
+    };
     this.worker.onerror = (event) => {
-      // The worker itself crashed, almost always from running out of memory.
       event.preventDefault();
-      this.fail("out-of-memory");
+      // Never started: its code couldn't be loaded, which happens offline if
+      // this page was never fully loaded online. Otherwise it crashed,
+      // almost always from running out of memory.
+      this.fail(!heard && !navigator.onLine ? "model-unavailable" : "out-of-memory");
     };
     const request: WorkerRequest = { type: "upscale", file, method, scale };
     this.worker.postMessage(request);
