@@ -12,8 +12,10 @@ import type {
   CompressSuccess,
   OutputFormat,
 } from "@/lib/image/compressTypes";
+import { estimateSize, updateModel, type SizeModel } from "@/lib/image/estimate";
 import { downloadBlob, makeZip, outputName } from "@/lib/image/zip";
 import CompareSlider from "../_components/CompareSlider";
+import AnimatedBytes from "./AnimatedBytes";
 
 // ---------- Settings ----------
 
@@ -90,7 +92,27 @@ type Item = {
   originalUrl: string | null;
   result?: Result;
   error?: CompressErrorCode;
+  /** What we've learned about this picture's sizes, for instant estimates. */
+  model?: SizeModel;
 };
+
+/** The size to show for a picture right now: exact, estimated ("~"), or unknown (null). */
+type Display = { size: number; kept: boolean; approx: boolean };
+
+function isKept(result: Result): boolean {
+  return result.notes.some((n) => n.startsWith("kept-original"));
+}
+
+function displayFor(item: Item, settings: CompressSettings): Display | null {
+  if (item.status === "done" && item.result) {
+    return { size: item.result.blob.size, kept: isKept(item.result), approx: false };
+  }
+  if (item.status === "working") {
+    const estimate = estimateSize(item.model, settings, item.file.size);
+    if (estimate) return { ...estimate, approx: true };
+  }
+  return null;
+}
 
 let idCounter = 0;
 const newId = () => `img-${++idCounter}`;
@@ -167,7 +189,15 @@ export default function CompressTool() {
         const result: Result = { ...res, url, previewUrl };
         setItems((prev) =>
           prev.map((it) =>
-            it.id === id ? { ...it, status: "done", result, error: undefined } : it,
+            it.id === id
+              ? {
+                  ...it,
+                  status: "done",
+                  result,
+                  error: undefined,
+                  model: updateModel(it.model, s, res, isKept(result)),
+                }
+              : it,
           ),
         );
       });
@@ -208,9 +238,10 @@ export default function CompressTool() {
     setItems((prev) =>
       prev.map((it) => (it.status === "done" ? { ...it, status: "working" } : it)),
     );
-    // Forget jobs started with the old settings, so their answers are ignored.
+    // Stop work for the old settings: forget its answers and stop the
+    // workers, so the newest slider position starts as soon as possible.
     tokenRef.current.clear();
-    poolRef.current?.cancelQueued();
+    poolRef.current?.cancelAll();
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       process([...filesRef.current.keys()], next);
@@ -251,11 +282,19 @@ export default function CompressTool() {
     }
   }
 
-  const done = items.filter((it) => it.status === "done" && it.result);
   const working = items.filter((it) => it.status === "working").length;
-  const before = done.reduce((n, it) => n + it.file.size, 0);
-  const after = done.reduce((n, it) => n + it.result!.blob.size, 0);
+  // Pictures that have been shrunk at least once (their row has a Download button).
+  const withResult = items.filter((it) => it.status !== "error" && it.result).length;
+
+  // Summary totals: exact sizes where ready, estimates where still working.
+  const displays = items.map((it) => ({ it, d: displayFor(it, settings) }));
+  const counted = displays.filter((x) => x.d !== null);
+  const before = counted.reduce((n, x) => n + x.it.file.size, 0);
+  const after = counted.reduce((n, x) => n + x.d!.size, 0);
   const saved = before - after;
+  const approx = counted.some((x) => x.d!.approx);
+  // Recalculating a picture we can't estimate (e.g. after changing the format).
+  const unknown = displays.some((x) => x.d === null && x.it.status === "working" && x.it.result);
   const pngOnly = settings.format === "png";
 
   return (
@@ -406,13 +445,23 @@ export default function CompressTool() {
                 {items.length} {items.length === 1 ? "picture" : "pictures"}
                 {working > 0 && <span className="font-normal text-zinc-500"> · shrinking {working}…</span>}
               </p>
-              {done.length > 0 && (
+              {unknown ? (
                 <p className="text-sm text-zinc-500">
-                  {formatBytes(before)} → {formatBytes(after)}
-                  {saved > 0 && (
-                    <span className="font-medium text-emerald-700"> · {formatBytes(saved)} smaller</span>
-                  )}
+                  {formatBytes(items.reduce((n, it) => n + it.file.size, 0))} → working out new sizes…
                 </p>
+              ) : (
+                counted.length > 0 && (
+                  <p className="text-sm text-zinc-500">
+                    {formatBytes(before)} → {approx && "~"}
+                    <AnimatedBytes value={after} animate={!approx} />
+                    {saved > 0 && (
+                      <span className="font-medium text-emerald-700">
+                        {" "}· {approx && "~"}
+                        <AnimatedBytes value={saved} animate={!approx} /> smaller
+                      </span>
+                    )}
+                  </p>
+                )
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -423,14 +472,14 @@ export default function CompressTool() {
               >
                 Clear all
               </button>
-              {done.length > 1 && (
+              {withResult > 1 && (
                 <button
                   type="button"
                   onClick={downloadAll}
                   disabled={zipping || working > 0}
                   className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-strong disabled:opacity-50"
                 >
-                  {zipping ? "Making zip…" : `Download all (${done.length}) as .zip`}
+                  {zipping ? "Making zip…" : `Download all (${withResult}) as .zip`}
                 </button>
               )}
             </div>
@@ -445,6 +494,7 @@ export default function CompressTool() {
               <ResultRow
                 key={item.id}
                 item={item}
+                display={displayFor(item, settings)}
                 selected={selectedId === item.id}
                 onSelect={() => setSelectedId(selectedId === item.id ? null : item.id)}
                 onRemove={() => removeItem(item.id)}
@@ -457,13 +507,24 @@ export default function CompressTool() {
   );
 }
 
+function Spinner({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`animate-spin ${className}`}>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 function ResultRow({
   item,
+  display,
   selected,
   onSelect,
   onRemove,
 }: {
   item: Item;
+  display: Display | null;
   selected: boolean;
   onSelect: () => void;
   onRemove: () => void;
@@ -471,16 +532,9 @@ function ResultRow({
   const { file, result, status, error } = item;
   const thumb = item.originalUrl ?? result?.previewUrl ?? result?.url ?? null;
   const beforeSrc = item.originalUrl ?? result?.previewUrl;
-  const kept = result?.notes.some((n) => n.startsWith("kept-original"));
+  const approx = display?.approx ?? false;
   // Bytes saved (negative if the new file is bigger).
-  const diff = result ? file.size - result.blob.size : 0;
-  const badge = kept
-    ? "Kept original"
-    : diff > 0
-      ? `${formatBytes(diff)} smaller`
-      : diff < 0
-        ? `${formatBytes(-diff)} bigger`
-        : "Same size";
+  const diff = display ? file.size - display.size : 0;
   const resized =
     result && (result.width !== result.originalWidth || result.height !== result.originalHeight);
   const canCompare = status !== "error" && !!result && !!beforeSrc;
@@ -509,10 +563,11 @@ function ResultRow({
             <span className="block text-sm text-zinc-500">
               {status === "error" ? (
                 <span className="text-amber-800">{error ? ERROR_TEXT[error] : ERROR_TEXT.broken}</span>
-              ) : result ? (
-                <span className={status === "working" ? "opacity-50" : undefined}>
+              ) : display ? (
+                <span>
                   <span className="tabular-nums">
-                    {formatBytes(file.size)} → {formatBytes(result.blob.size)}
+                    {formatBytes(file.size)} → {approx && "~"}
+                    <AnimatedBytes value={display.size} animate={!approx} />
                   </span>
                   {resized && (
                     <span className="text-zinc-400">
@@ -520,6 +575,8 @@ function ResultRow({
                     </span>
                   )}
                 </span>
+              ) : result ? (
+                <span className="tabular-nums">{formatBytes(file.size)} → working out new size…</span>
               ) : (
                 <span className="tabular-nums">{formatBytes(file.size)} · shrinking…</span>
               )}
@@ -527,27 +584,53 @@ function ResultRow({
           </span>
         </button>
 
-        {result && status !== "error" && (
+        {status !== "error" && (display || result) && (
           <span
             className={`hidden shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold sm:inline ${
-              kept || diff <= 0
+              !display || display.kept || diff <= 0
                 ? "bg-zinc-100 text-zinc-600"
                 : "bg-emerald-50 text-emerald-700"
             }`}
           >
-            {badge}
+            {!display ? (
+              "Working…"
+            ) : display.kept ? (
+              "Kept original"
+            ) : diff === 0 ? (
+              "Same size"
+            ) : (
+              <>
+                {approx && "~"}
+                <AnimatedBytes value={Math.abs(diff)} animate={!approx} />
+                {diff > 0 ? " smaller" : " bigger"}
+              </>
+            )}
           </span>
         )}
 
-        {result && status === "done" && (
-          <a
-            href={result.url}
-            download={outputName(file.name, result.ext)}
-            className="shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-900 transition hover:border-zinc-300"
-          >
-            Download
-          </a>
-        )}
+        {/* Always in the same place: disabled with a spinner while working, so nothing shifts. */}
+        {status !== "error" &&
+          (status === "done" && result ? (
+            <a
+              href={result.url}
+              download={outputName(file.name, result.ext)}
+              className="shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-900 transition hover:border-zinc-300"
+            >
+              Download
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled
+              aria-label="Download (getting it ready)"
+              className="relative shrink-0 cursor-wait rounded-lg border border-zinc-200 px-3 py-1.5 text-sm font-medium text-zinc-400"
+            >
+              <span className="invisible">Download</span>
+              <span className="absolute inset-0 flex items-center justify-center">
+                <Spinner className="size-4" />
+              </span>
+            </button>
+          ))}
 
         <button
           type="button"

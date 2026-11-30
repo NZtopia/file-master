@@ -9,6 +9,7 @@ import {
   type CompressNote,
   type CompressRequest,
   type CompressResponse,
+  type SizePoint,
 } from "./compressTypes";
 import {
   copyableJpegExif,
@@ -132,6 +133,11 @@ async function compress({
 
     const result = new Blob([bytes], { type: MIME[target] });
     const sameFormat = target === kind || settings.format === "original";
+    const estimateInfo = {
+      encodedSize: result.size,
+      curve: await sizeCurve(canvas, target),
+      keepIfBigger: sameFormat,
+    };
 
     if (result.size >= file.size && sameFormat) {
       // Compressing didn't help: give back the original picture.
@@ -147,6 +153,7 @@ async function compress({
         originalHeight,
         notes: [kept.note, ...notes.filter((n) => n === "png-lossless")],
         previewBlob,
+        ...estimateInfo,
       };
     }
 
@@ -163,6 +170,7 @@ async function compress({
       originalHeight,
       notes,
       previewBlob,
+      ...estimateInfo,
     };
   } finally {
     bitmap.close();
@@ -275,6 +283,37 @@ function context(canvas: OffscreenCanvas): OffscreenCanvasRenderingContext2D {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   return ctx;
+}
+
+const CURVE_QUALITIES = [0.4, 0.55, 0.7, 0.85, 1];
+const CURVE_PATCH = 512;
+
+/**
+ * Saves a 512×512 patch from the middle of the finished picture at a few
+ * quality levels and notes the sizes. The patch is cut out at full detail
+ * (not shrunk), so it compresses like the real picture does. Takes a few
+ * milliseconds.
+ */
+async function sizeCurve(canvas: OffscreenCanvas, target: Target): Promise<SizePoint[] | null> {
+  if (target === "png") return null;
+  const w = Math.min(CURVE_PATCH, canvas.width);
+  const h = Math.min(CURVE_PATCH, canvas.height);
+  const patch = new OffscreenCanvas(w, h);
+  const ctx = context(patch);
+  if (target === "jpeg") {
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+  }
+  const sx = Math.floor((canvas.width - w) / 2);
+  const sy = Math.floor((canvas.height - h) / 2);
+  ctx.drawImage(canvas, sx, sy, w, h, 0, 0, w, h);
+
+  const points: SizePoint[] = [];
+  for (const q of CURVE_QUALITIES) {
+    const blob = await patch.convertToBlob({ type: MIME[target], quality: q });
+    points.push({ q, bytes: blob.size });
+  }
+  return points;
 }
 
 /** Looks at a small copy of the picture for see-through areas. */

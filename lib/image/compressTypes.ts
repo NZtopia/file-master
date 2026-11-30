@@ -57,7 +57,20 @@ export type CompressSuccess = {
   notes: CompressNote[];
   /** For HEIC originals (which most browsers can't show): a viewable copy. */
   previewBlob?: Blob;
+  /** Size of the newly made file, even if we gave back the original instead. */
+  encodedSize: number;
+  /**
+   * Sizes of a small full-detail patch of the picture at a few quality
+   * levels. Its shape lets the page estimate sizes instantly while the
+   * slider moves. null when quality has no effect (PNG).
+   */
+  curve: SizePoint[] | null;
+  /** Whether the original is given back if the new file comes out bigger. */
+  keepIfBigger: boolean;
 };
+
+/** File size (bytes) at a given quality (0–1). */
+export type SizePoint = { q: number; bytes: number };
 
 export type CompressFailure = { id: number; ok: false; error: CompressErrorCode };
 

@@ -39,6 +39,22 @@ export class CompressPool {
     for (const job of this.queue.splice(0)) job.resolve(null);
   }
 
+  /**
+   * Stops everything: drops waiting pictures and stops workers that are
+   * mid-way through an outdated picture, so the newest request starts
+   * straight away. Fresh workers are started as needed.
+   */
+  cancelAll(): void {
+    this.cancelQueued();
+    const busy = this.slots.filter((s) => s.job !== null);
+    this.slots = this.slots.filter((s) => s.job === null);
+    for (const slot of busy) {
+      slot.worker.terminate();
+      slot.job?.resolve(null);
+      slot.job = null;
+    }
+  }
+
   destroy(): void {
     this.cancelQueued();
     for (const slot of this.slots) {
