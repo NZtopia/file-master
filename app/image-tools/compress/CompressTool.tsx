@@ -14,7 +14,8 @@ import type {
 } from "@/lib/image/compressTypes";
 import { estimateSize, updateModel, type SizeModel } from "@/lib/image/estimate";
 import { downloadBlob, makeZip, outputName } from "@/lib/image/zip";
-import CompareSlider from "../_components/CompareSlider";
+import Spinner from "../_components/Spinner";
+import CompareViewer, { type ViewerItem } from "./CompareViewer";
 import AnimatedBytes from "./AnimatedBytes";
 
 // ---------- Settings ----------
@@ -297,6 +298,41 @@ export default function CompressTool() {
   const unknown = displays.some((x) => x.d === null && x.it.status === "working" && x.it.result);
   const pngOnly = settings.format === "png";
 
+  // Pictures that can be opened in the before/after viewer.
+  const viewerItems: ViewerItem[] = items.flatMap((it) => {
+    const beforeSrc = it.originalUrl ?? it.result?.previewUrl;
+    if (it.status === "error" || !it.result || !beforeSrc) return [];
+    return [
+      {
+        id: it.id,
+        name: it.file.name,
+        originalSize: it.file.size,
+        beforeSrc,
+        afterSrc: it.result.url,
+        width: it.result.originalWidth,
+        height: it.result.originalHeight,
+        compressed: displayFor(it, settings),
+        working: it.status === "working",
+        download:
+          it.status === "done"
+            ? { url: it.result.url, name: outputName(it.file.name, it.result.ext) }
+            : null,
+      },
+    ];
+  });
+  const viewerIndex = viewerItems.findIndex((v) => v.id === selectedId);
+
+  /** Close the viewer and put keyboard focus back on that picture's row, without scrolling. */
+  function closeViewer() {
+    const id = selectedId;
+    setSelectedId(null);
+    requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>(`[data-row-id="${id}"]`)
+        ?.focus({ preventScroll: true });
+    });
+  }
+
   return (
     <div className="space-y-6">
       <Dropzone
@@ -495,37 +531,39 @@ export default function CompressTool() {
                 key={item.id}
                 item={item}
                 display={displayFor(item, settings)}
-                selected={selectedId === item.id}
-                onSelect={() => setSelectedId(selectedId === item.id ? null : item.id)}
+                onSelect={() => setSelectedId(item.id)}
                 onRemove={() => removeItem(item.id)}
               />
             ))}
           </ul>
         </section>
       )}
-    </div>
-  );
-}
 
-function Spinner({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={`animate-spin ${className}`}>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.2" strokeWidth="3" />
-      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-    </svg>
+      {viewerIndex >= 0 && (
+        <CompareViewer
+          items={viewerItems}
+          index={viewerIndex}
+          onIndex={(i) => setSelectedId(viewerItems[i].id)}
+          onClose={closeViewer}
+          quality={settings.quality}
+          qualityMin={QUALITY_MIN}
+          qualityMax={QUALITY_MAX}
+          qualityDisabled={pngOnly}
+          onQuality={(q) => updateSettings({ quality: q })}
+        />
+      )}
+    </div>
   );
 }
 
 function ResultRow({
   item,
   display,
-  selected,
   onSelect,
   onRemove,
 }: {
   item: Item;
   display: Display | null;
-  selected: boolean;
   onSelect: () => void;
   onRemove: () => void;
 }) {
@@ -546,7 +584,8 @@ function ResultRow({
           type="button"
           onClick={onSelect}
           disabled={!canCompare}
-          aria-expanded={canCompare ? selected : undefined}
+          data-row-id={item.id}
+          aria-haspopup={canCompare ? "dialog" : undefined}
           className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default"
         >
           <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-100">
@@ -648,19 +687,6 @@ function ResultRow({
             <li key={n}>{noteText(n, result.ext)}</li>
           ))}
         </ul>
-      )}
-
-      {selected && canCompare && (
-        <div className="px-5 pb-5">
-          <CompareSlider
-            beforeSrc={beforeSrc}
-            afterSrc={result.url}
-            width={result.originalWidth}
-            height={result.originalHeight}
-            beforeLabel={`Before · ${formatBytes(file.size)}`}
-            afterLabel={`After · ${formatBytes(result.blob.size)}`}
-          />
-        </div>
       )}
     </li>
   );
