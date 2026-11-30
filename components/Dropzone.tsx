@@ -19,9 +19,13 @@ export const DEFAULT_ACCEPTED = [
 // Extensions that are accepted as aliases of a badge above.
 const ALIASES: Record<string, string> = { jpeg: "jpg", markdown: "md" };
 
+export type RejectedFile = { file: File; reason: "type" | "size" };
+
 type DropzoneProps = {
   /** Called with the files that passed validation. Nothing is uploaded. */
   onFiles: (files: File[]) => void;
+  /** Called with the files that failed validation, and why. */
+  onReject?: (rejected: RejectedFile[]) => void;
   /** Maximum size per file, in bytes. Defaults to 200 MB. */
   maxBytes?: number;
   /** Allowed extensions, lowercase, without the dot. */
@@ -38,6 +42,7 @@ function extensionOf(name: string): string {
 
 export default function Dropzone({
   onFiles,
+  onReject,
   maxBytes = 200 * MB,
   accepted = DEFAULT_ACCEPTED,
   multiple = true,
@@ -62,22 +67,26 @@ export default function Dropzone({
 
     const ok: File[] = [];
     const problems: string[] = [];
+    const rejected: RejectedFile[] = [];
 
     for (const file of incoming) {
       if (!accepted.includes(extensionOf(file.name))) {
         problems.push(
           `“${file.name}” isn't a file type we support yet.`,
         );
+        rejected.push({ file, reason: "type" });
       } else if (file.size > maxBytes) {
         problems.push(
           `“${file.name}” is ${formatBytes(file.size)}, which is over the ${maxLabel} limit. Try a smaller copy.`,
         );
+        rejected.push({ file, reason: "size" });
       } else {
         ok.push(file);
       }
     }
 
     setErrors(problems);
+    if (rejected.length > 0) onReject?.(rejected);
     if (ok.length > 0) onFiles(ok);
   }
 
