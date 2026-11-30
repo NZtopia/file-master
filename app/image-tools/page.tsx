@@ -1,31 +1,22 @@
 import type { Metadata } from "next";
-import ToolCard from "@/components/ToolCard";
-import type { Tool } from "@/lib/tools";
+import ImageToolCard, { type ImageTool } from "./_components/ImageToolCard";
 
 export const metadata: Metadata = { title: "Image tools" };
 
-// Local card data for the two image tools. Kept here (not in lib/tools.ts)
-// because these are sub-tools of Image tools, not top-level tools.
-const imageTools: Tool[] = [
+const imageTools: ImageTool[] = [
   {
-    slug: "image-compress",
     name: "Compress",
     href: "/image-tools/compress",
-    icon: "image",
+    icon: "compress",
     description:
       "Make your pictures smaller so they're quicker to send and upload, without them looking worse.",
-    tagline: "Make your pictures smaller.",
-    inNav: false,
   },
   {
-    slug: "image-upscale",
     name: "Upscale",
     href: "/image-tools/upscale",
-    icon: "image",
+    icon: "upscale",
     description:
       "Make a small or blurry picture bigger and sharper, ready for printing or a big screen.",
-    tagline: "Make your pictures bigger and sharper.",
-    inNav: false,
   },
 ];
 
@@ -42,7 +33,7 @@ export default function Page() {
 
       <div className="mt-10 grid gap-4 sm:grid-cols-2">
         {imageTools.map((tool) => (
-          <ToolCard key={tool.slug} tool={tool} />
+          <ImageToolCard key={tool.href} tool={tool} />
         ))}
       </div>
     </section>
