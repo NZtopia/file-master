@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Dropzone from "@/components/Dropzone";
-import { MB, formatBytes } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { CropFailure } from "@/lib/image/crop/client";
 import {
   clearCropResult,
@@ -30,6 +30,7 @@ import {
 } from "@/lib/image/crop/editState";
 import { baseSize, largest, pixelRect } from "@/lib/image/crop/geometry";
 import type { CropErrorCode, CropFormat, CropNote } from "@/lib/image/crop/types";
+import { IMAGE_MAX_FILE_BYTES } from "@/lib/image/fileLimits";
 import { handOff } from "@/lib/image/handoff";
 import { downloadBlob, outputName } from "@/lib/image/zip";
 import Spinner from "../_components/Spinner";
@@ -306,7 +307,7 @@ export default function CropTool() {
   if (!picture || !present || !edit) {
     return (
       <div className="space-y-4">
-        <Dropzone onFiles={openFile} accepted={["jpg", "png", "webp", "heic"]} maxBytes={100 * MB} multiple={false} />
+        <Dropzone onFiles={openFile} accepted={["jpg", "png", "webp", "heic"]} maxBytes={IMAGE_MAX_FILE_BYTES} multiple={false} />
         {opening && (
           <p className="flex items-center gap-2 text-sm text-zinc-500">
             <Spinner className="size-4" /> Opening your picture…

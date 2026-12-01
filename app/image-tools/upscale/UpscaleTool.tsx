@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Dropzone from "@/components/Dropzone";
-import { MB } from "@/lib/format";
 import {
   LOST_WORK_MESSAGE,
   noteHasWork,
@@ -26,6 +25,7 @@ import type {
   UpscaleMethod,
   UpscaleStage,
 } from "@/lib/image/upscale/types";
+import { IMAGE_MAX_FILE_BYTES } from "@/lib/image/fileLimits";
 import { downloadBlob, outputName } from "@/lib/image/zip";
 import Spinner from "../_components/Spinner";
 import ZoomCompare, { ZoomButtons, type ZoomCompareHandle } from "../_components/ZoomCompare";
@@ -291,7 +291,7 @@ export default function UpscaleTool() {
       {/* ---------- Picture ---------- */}
       {!picture ? (
         <div>
-          <Dropzone onFiles={choosePicture} accepted={["jpg", "png", "webp"]} maxBytes={50 * MB} multiple={false} />
+          <Dropzone onFiles={choosePicture} accepted={["jpg", "png", "webp"]} maxBytes={IMAGE_MAX_FILE_BYTES} multiple={false} />
           {pictureError && (
             <p role="alert" className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               {pictureError}

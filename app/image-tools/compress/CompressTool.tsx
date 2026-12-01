@@ -3,8 +3,9 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { CloseIcon, FileIcon } from "@/components/icons";
-import { MB, formatBytes } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { CompressPool } from "@/lib/image/compressPool";
+import { IMAGE_MAX_FILE_BYTES } from "@/lib/image/fileLimits";
 import {
   compressRuntime as rt,
   compressSession,
@@ -45,7 +46,7 @@ const FORMATS: { id: OutputFormat; label: string }[] = [
   { id: "png", label: "PNG: keeps every detail, bigger files" },
 ];
 
-const MAX_FILE_BYTES = 100 * MB;
+const MAX_FILE_BYTES = IMAGE_MAX_FILE_BYTES;
 const MAX_SIDE = 20_000;
 
 // ---------- Friendly wording ----------
