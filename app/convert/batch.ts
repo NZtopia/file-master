@@ -15,7 +15,7 @@ import {
   inspectImage,
   isLossy,
   outputName,
-  type ImageFormat,
+  type OutputFormat,
   type ImageInfo,
 } from "./convert-image";
 
@@ -33,7 +33,7 @@ export type ConvertedFile = {
   blob: Blob;
   url: string;
   name: string;
-  format: ImageFormat;
+  format: OutputFormat;
   /** The quality it was made at; null for PNG. */
   quality: number | null;
 };
@@ -60,12 +60,12 @@ export type FileProblem = {
 };
 
 const UNREADABLE =
-  "Not a PNG, JPEG or WebP image we can read. It may be damaged, or a different kind of file with an image name.";
+  "Not a PNG, JPEG, WebP or AVIF image we can read. It may be damaged, or a different kind of file with an image name.";
 const UNEXPECTED = "Something went wrong converting this image. Please try again.";
 
 export type BatchState = {
   items: readonly BatchItem[];
-  target: ImageFormat | null;
+  target: OutputFormat | null;
   quality: number;
 };
 
@@ -184,7 +184,7 @@ export function createBatch() {
     },
 
     /**
-     * Adds files in order. Files that aren't a readable PNG, JPEG or WebP,
+     * Adds files in order. Files that aren't a readable PNG, JPEG, WebP or AVIF,
      * that are too large, or that go past MAX_FILES are left out; the
      * returned promise resolves with what was left out and why.
      */
@@ -251,7 +251,7 @@ export function createBatch() {
     },
 
     /** Converts everything to this format, at this quality. */
-    convertAll(target: ImageFormat, quality: number) {
+    convertAll(target: OutputFormat, quality: number) {
       setState({ target, quality });
       setState({ items: state.items.map(requeue) });
       void run();

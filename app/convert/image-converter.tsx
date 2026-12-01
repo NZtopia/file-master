@@ -14,14 +14,14 @@ import { CloseIcon, FileIcon } from "@/components/icons";
 import { MB, formatBytes } from "@/lib/format";
 import { MAX_FILES, createBatch, type BatchItem, type FileProblem } from "./batch";
 import {
-  ALL_FORMATS,
+  OUTPUT_FORMATS,
   DEFAULT_QUALITY,
   FORMATS,
   MAX_QUALITY,
   MIN_QUALITY,
   formatDimensions,
   isLossy,
-  type ImageFormat,
+  type OutputFormat,
 } from "./convert-image";
 import ProblemToast, { type Problem } from "./problem-toast";
 import { createZip, uniqueNames, zipFits } from "./zip";
@@ -32,7 +32,7 @@ const MAX_LABEL = `${MAX_BYTES / MB} MB`;
 function rejectionMessage({ file, reason }: RejectedFile): string {
   return reason === "size"
     ? `This file is ${formatBytes(file.size)}, which is over the ${MAX_LABEL} limit. Try a smaller copy.`
-    : "Not a PNG, JPEG or WebP file. Only these image types can be converted here.";
+    : "Not a PNG, JPEG, WebP or AVIF file. Only these image types can be converted here.";
 }
 
 let nextProblemId = 1;
@@ -107,7 +107,7 @@ export default function ImageConverter() {
     );
   }
 
-  function handleConvert(format: ImageFormat) {
+  function handleConvert(format: OutputFormat) {
     // Use the slider's current position, even if it hasn't settled yet.
     clearTimeout(qualityTimer.current);
     batch.convertAll(format, quality);
@@ -123,9 +123,10 @@ export default function ImageConverter() {
   const failed = items.filter((i) => i.status === "failed").length;
 
   // Offer every format at least one file can be converted to. With a
-  // single source format (e.g. all PNGs), that leaves the other two.
+  // single source format (e.g. all PNGs), that leaves the other two;
+  // all AVIFs get all three, since AVIF is never an output.
   const sourceFormats = new Set(items.map((i) => i.info.format));
-  const targets = ALL_FORMATS.filter(
+  const targets = OUTPUT_FORMATS.filter(
     (f) => sourceFormats.size !== 1 || !sourceFormats.has(f),
   );
   const qualityOff = target !== null && !isLossy(target);
@@ -182,7 +183,7 @@ export default function ImageConverter() {
       <ProblemToast problems={problems} onDismiss={dismissProblems} />
       <div className="space-y-6">
         <Dropzone
-          accepted={["png", "jpg", "webp"]}
+          accepted={["png", "jpg", "webp", "avif"]}
           multiple
           maxBytes={MAX_BYTES}
           showErrors={false}

@@ -12,8 +12,8 @@ export default function Page() {
           Convert images
         </h1>
         <p className="mt-4 text-lg text-zinc-500">
-          Turn PNG, JPEG and WebP images into either of the other two
-          formats, one at a time or many at once.
+          Turn PNG, JPEG, WebP and AVIF images into PNG, JPEG or WebP,
+          one at a time or many at once.
         </p>
       </div>
 
