@@ -1,32 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import Dropzone from "@/components/Dropzone";
 import { FileIcon } from "@/components/icons";
-import { createFilePolicy, filenameForDisplay } from "@/lib/files";
+import { filenameForDisplay } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
-import {
-  inspectPdf,
-  MAX_MERGE_BYTES,
-  MAX_MERGE_FILES,
-  mergePdfs,
-  pdfMessages,
-  safeOutputName,
-} from "@/lib/pdf/merge";
-
-const pdfPolicy = createFilePolicy(["pdf"]);
+import type { CombineKind } from "./kinds";
 
 type Item = {
   id: number;
   file: File;
-  /** null while the page count is still being read. */
-  pages: number | null;
+  /** Pages or slides; null while still being read. */
+  count: number | null;
   error: string | null;
 };
 
-type Result = { url: string; pages: number; size: number };
+type Result = { url: string; count: number; size: number; warnings: string[] };
 
-export default function CombinePdfs() {
+const plural = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
+
+/** The add / reorder / combine / download screen, for one file type. */
+export default function CombineTool({ kind }: { kind: CombineKind }) {
+  const MAX_MERGE_FILES = kind.maxFiles;
+  const MAX_MERGE_BYTES = kind.maxBytes;
+  const headingId = useId();
   const nextId = useRef(1);
   const [items, setItems] = useState<Item[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,18 +65,18 @@ export default function CombinePdfs() {
     );
     if (accepted.length === 0) return;
 
-    const added = accepted.map((file) => ({ id: nextId.current++, file, pages: null, error: null }));
+    const added = accepted.map((file) => ({ id: nextId.current++, file, count: null, error: null }));
     setItems((prev) => [...prev, ...added]);
     listChanged();
 
-    // Read each page count in the background; this also catches
-    // password-protected and damaged PDFs before the user hits Combine.
+    // Read each page / slide count in the background; this also catches
+    // password-protected and damaged files before the user hits Combine.
     for (const item of added) {
       item.file
         .arrayBuffer()
-        .then((buffer) => inspectPdf(new Uint8Array(buffer)))
-        .then((r) => updateItem(item.id, r.ok ? { pages: r.pageCount } : { pages: 0, error: r.message }))
-        .catch(() => updateItem(item.id, { pages: 0, error: pdfMessages.unreadable }));
+        .then((buffer) => kind.inspect(new Uint8Array(buffer)))
+        .then((r) => updateItem(item.id, r.ok ? { count: r.count } : { count: 0, error: r.message }))
+        .catch(() => updateItem(item.id, { count: 0, error: kind.messages.unreadable }));
     }
   }
 
@@ -136,21 +133,21 @@ export default function CombinePdfs() {
   // --- Combine ---------------------------------------------------------------
 
   const totalBytes = items.reduce((n, it) => n + it.file.size, 0);
-  const totalPages = items.reduce((n, it) => n + (it.pages ?? 0), 0);
-  const reading = items.some((it) => it.pages === null);
+  const totalCount = items.reduce((n, it) => n + (it.count ?? 0), 0);
+  const reading = items.some((it) => it.count === null);
   const hasProblems = items.some((it) => it.error);
   const overLimit = totalBytes > MAX_MERGE_BYTES;
   const canCombine = items.length >= 2 && !reading && !hasProblems && !overLimit && !working;
 
   const hint =
     items.length < 2
-      ? "Add at least two PDFs to combine."
+      ? kind.messages.needTwo
       : reading
         ? "Reading your files…"
         : hasProblems
           ? "Remove the files marked with a problem to continue."
           : overLimit
-            ? pdfMessages.tooLarge(MAX_MERGE_BYTES)
+            ? kind.messages.tooLarge(MAX_MERGE_BYTES)
             : null;
 
   async function combine() {
@@ -162,26 +159,26 @@ export default function CombinePdfs() {
       const buffers = await Promise.all(
         snapshot.map(async (it) => new Uint8Array(await it.file.arrayBuffer())),
       );
-      const r = await mergePdfs(buffers);
+      const r = await kind.merge(buffers);
       if (!r.ok) {
         const who = r.index !== undefined ? `“${filenameForDisplay(snapshot[r.index].file.name)}” ` : "";
         setMergeError(`${who}${r.message}`);
         return;
       }
-      const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: "application/pdf" }));
-      setMerged({ url, pages: r.pageCount, size: r.bytes.byteLength });
+      const url = URL.createObjectURL(new Blob([r.bytes as BlobPart], { type: kind.mime }));
+      setMerged({ url, count: r.count, size: r.bytes.byteLength, warnings: r.warnings });
     } catch {
-      setMergeError(pdfMessages.mergeFailed);
+      setMergeError(kind.messages.mergeFailed);
     } finally {
       setWorking(false);
     }
   }
 
-  const fileName = safeOutputName(outputName);
+  const fileName = kind.safeName(outputName);
 
   return (
     <div className="space-y-6">
-      <Dropzone policy={pdfPolicy} onFiles={addFiles} />
+      <Dropzone policy={kind.policy} onFiles={addFiles} />
 
       {notice && (
         <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -190,13 +187,12 @@ export default function CombinePdfs() {
       )}
 
       {items.length > 0 && (
-        <section aria-labelledby="combine-order" className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
+        <section aria-labelledby={headingId} className="rounded-2xl border border-zinc-200 bg-white p-4 sm:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="combine-order" className="text-sm font-semibold text-zinc-900">
+            <h2 id={headingId} className="text-sm font-semibold text-zinc-900">
               Order
               <span className="ml-2 font-normal text-zinc-500">
-                {items.length} {items.length === 1 ? "file" : "files"} · {totalPages}{" "}
-                {totalPages === 1 ? "page" : "pages"} · {formatBytes(totalBytes)}
+                {plural(items.length, "file")} · {plural(totalCount, kind.unit)} · {formatBytes(totalBytes)}
               </span>
             </h2>
             <button
@@ -251,7 +247,7 @@ export default function CombinePdfs() {
                       <span className="block text-xs text-red-700">{it.error}</span>
                     ) : (
                       <span className="block text-xs text-zinc-500">
-                        {it.pages === null ? "Reading…" : `${it.pages} ${it.pages === 1 ? "page" : "pages"}`}
+                        {it.count === null ? "Reading…" : plural(it.count, kind.unit)}
                         {" · "}
                         {formatBytes(it.file.size)}
                       </span>
@@ -288,7 +284,7 @@ export default function CombinePdfs() {
                   spellCheck={false}
                   className="min-w-0 flex-1 rounded-xl bg-transparent px-3 py-2.5 text-zinc-900 outline-none"
                 />
-                <span className="pr-3 text-zinc-400">.pdf</span>
+                <span className="pr-3 text-zinc-400">.{kind.ext}</span>
               </span>
             </label>
             <button
@@ -297,7 +293,7 @@ export default function CombinePdfs() {
               disabled={!canCombine}
               className="rounded-full bg-zinc-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-300"
             >
-              {working ? "Combining…" : "Combine PDFs"}
+              {working ? "Combining…" : `Combine ${kind.plural}`}
             </button>
           </div>
 
@@ -309,20 +305,29 @@ export default function CombinePdfs() {
       )}
 
       {result && (
-        <section className="flex flex-col items-start gap-4 rounded-2xl border border-accent/30 bg-accent-soft/40 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="font-semibold text-zinc-900">Your PDF is ready</p>
-            <p className="mt-0.5 text-sm text-zinc-600">
-              {fileName} · {result.pages} {result.pages === 1 ? "page" : "pages"} · {formatBytes(result.size)}
-            </p>
+        <section className="rounded-2xl border border-accent/30 bg-accent-soft/40 p-5">
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-semibold text-zinc-900">Your {kind.singular} is ready</p>
+              <p className="mt-0.5 text-sm text-zinc-600">
+                {fileName} · {plural(result.count, kind.unit)} · {formatBytes(result.size)}
+              </p>
+            </div>
+            <a
+              href={result.url}
+              download={fileName}
+              className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong"
+            >
+              Download
+            </a>
           </div>
-          <a
-            href={result.url}
-            download={fileName}
-            className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong"
-          >
-            Download
-          </a>
+          {result.warnings.length > 0 && (
+            <ul className="mt-4 space-y-1 border-t border-accent/20 pt-3 text-sm text-amber-900">
+              {result.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>
