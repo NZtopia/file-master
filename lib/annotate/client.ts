@@ -38,3 +38,11 @@ export function ask(request: WithoutId<WorkerRequest>): Promise<WorkerResponse> 
     getWorker().postMessage({ ...request, id } as WorkerRequest);
   });
 }
+
+/** Stops the worker (e.g. a save that never finished). A fresh one starts next time. */
+export function resetWorker(): void {
+  for (const p of pending.values()) p.reject(new Error("stopped"));
+  pending.clear();
+  worker?.terminate();
+  worker = null;
+}
