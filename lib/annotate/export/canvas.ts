@@ -2,7 +2,7 @@
  * Draws annotations onto a picture (used when saving pictures). Positions
  * are page units; the caller scales the canvas to the picture's pixels.
  */
-import { colorHex } from "../colors";
+import { colorHex, edgeHex } from "../colors";
 import {
   arrowHead,
   baselineOffset,
@@ -54,7 +54,7 @@ function drawOne(ctx: Ctx, a: Annotation) {
     case "sticky": {
       const icon = stickyIcon(a.at);
       ctx.fillRect(icon.box.x, icon.box.y, icon.box.w, icon.box.h);
-      ctx.strokeStyle = colorHex("underline", a.color);
+      ctx.strokeStyle = edgeHex(a.color);
       ctx.lineWidth = 1.2;
       ctx.lineJoin = "miter";
       ctx.strokeRect(icon.box.x + 0.6, icon.box.y + 0.6, icon.box.w - 1.2, icon.box.h - 1.2);

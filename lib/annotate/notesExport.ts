@@ -9,7 +9,7 @@
 import { COLOR_NAMES, MARKUP_COLORS } from "./colors";
 import { bounds, type Measure } from "./geometry";
 import type { Labels } from "./labels";
-import type { Annotation, ColorId, DocInfo } from "./types";
+import { isCustomColor, type Annotation, type DocInfo, type NamedColor } from "./types";
 
 export type NoteItemKind = "highlight" | "underline" | "strike" | "sticky" | "text";
 
@@ -24,7 +24,8 @@ export type NoteItem = {
 };
 
 export type NoteGroup = {
-  color: ColorId;
+  /** "other" = highlights in colours the person picked themselves (no label). */
+  color: NamedColor | "other";
   colorName: string;
   label: string;
   items: NoteItem[];
@@ -56,12 +57,11 @@ export function buildNotesSummary(
     .sort((x, y) => x.a.page - y.a.page || x.box.y - y.box.y || x.box.x - y.box.x)
     .map((x) => x.a);
 
-  const groups: NoteGroup[] = MARKUP_COLORS.map((color) => ({
-    color,
-    colorName: COLOR_NAMES[color],
-    label: labels[color],
-    items: [],
-  }));
+  const groups: NoteGroup[] = [
+    ...MARKUP_COLORS.map((color) => ({ color, colorName: COLOR_NAMES[color], label: labels[color], items: [] as NoteItem[] })),
+    { color: "other" as const, colorName: "Other colours", label: "Other highlights", items: [] as NoteItem[] },
+  ];
+  const groupOf = (a: Annotation) => groups.find((g) => g.color === (isCustomColor(a.color) ? "other" : a.color));
   const typed: NoteItem[] = [];
   let drawings = 0;
   let shapes = 0;
@@ -73,12 +73,12 @@ export function buildNotesSummary(
       case "underline":
       case "strike": {
         const note = a.note?.trim();
-        groups.find((g) => g.color === a.color)?.items.push({ page, kind: a.kind, quote: a.text, ...(note ? { note } : {}) });
+        groupOf(a)?.items.push({ page, kind: a.kind, quote: a.text, ...(note ? { note } : {}) });
         break;
       }
       case "sticky": {
         const note = a.note.trim();
-        if (note) groups.find((g) => g.color === a.color)?.items.push({ page, kind: "sticky", note });
+        if (note) groupOf(a)?.items.push({ page, kind: "sticky", note });
         break;
       }
       case "text":
@@ -156,7 +156,7 @@ export function notesToMarkdown(s: NotesSummary, labels: Labels): string {
   }
 
   for (const g of s.groups) {
-    lines.push("", `## ${inline(g.label)} (${g.colorName})`);
+    lines.push("", g.color === "other" ? "## Other colours" : `## ${inline(g.label)} (${g.colorName})`);
     lines.push(
       ...pageList(g.items, (i) => {
         if (i.kind === "sticky") return `- Note: ${block(i.note ?? "", "  ")}`;

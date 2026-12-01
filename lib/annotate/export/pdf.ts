@@ -47,7 +47,7 @@ import {
   type PDFRef,
   type PDFContext,
 } from "pdf-lib";
-import { colorHex, rgb01 } from "../colors";
+import { colorHex, edgeHex, rgb01 } from "../colors";
 import {
   arrowHead,
   baselineOffset,
@@ -250,7 +250,7 @@ function draw(a: Annotation, font: PDFFont | null, notes: Set<SaveNote>): Drawin
     }
     case "sticky": {
       const icon = stickyIcon(a.at);
-      const edge = colorHex("underline", a.color);
+      const edge = edgeHex(a.color);
       return {
         box: inflate(icon.box, 1),
         ops: (to) => [

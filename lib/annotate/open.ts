@@ -5,7 +5,7 @@ import { newId } from "./geometry";
 import { countExistingAnnotations, openPdf, PdfOpenError } from "./pdfDocument";
 import { clearWork, loadWork, type SavedWork } from "./persist";
 import { annotateRuntime, annotateSession, closeDocument, MAX_ZOOM, MIN_ZOOM, type ZoomMode } from "./session";
-import { IMAGE_PAGE_SIZE, type Annotation, type DocInfo } from "./types";
+import { IMAGE_PAGE_SIZE, isCustomColor, type Annotation, type DocInfo } from "./types";
 import { DRAW_COLORS, MARKUP_COLORS } from "./colors";
 
 export const OPEN_MESSAGES = {
@@ -150,7 +150,7 @@ export function isValidAnnotation(a: unknown): a is Annotation {
   if (!a || typeof a !== "object") return false;
   const x = a as Record<string, unknown>;
   if (typeof x.id !== "string" || !Number.isInteger(x.page) || (x.page as number) < 0) return false;
-  if (typeof x.color !== "string" || !COLORS.has(x.color)) return false;
+  if (typeof x.color !== "string" || !(COLORS.has(x.color) || isCustomColor(x.color))) return false;
   switch (x.kind) {
     case "highlight":
     case "underline":

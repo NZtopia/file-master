@@ -3,7 +3,8 @@
  * screen, and remembers the colour labels.
  */
 import { readLabels } from "./labels";
-import { clearWork, loadLabels, saveLabels, saveMarks, saveWork, SAVE_FORMAT, type SaveProblem } from "./persist";
+import { clearWork, loadSetting, saveMarks, saveSetting, saveWork, SAVE_FORMAT, type SaveProblem } from "./persist";
+import { isCustomColor, type CustomColor } from "./types";
 import { annotateRuntime, annotateSession, closeDocument, type SaveStatus } from "./session";
 
 const SAVE_DELAY_MS = 600;
@@ -20,11 +21,17 @@ export function startAutosave(): void {
   if (started || typeof window === "undefined") return;
   started = true;
 
-  // Colour labels: load once, then save whenever they change.
-  let labelsLoaded = false;
-  void loadLabels().then((saved) => {
-    if (saved !== undefined) annotateSession.set((s) => ({ ...s, labels: readLabels(saved) }));
-    labelsLoaded = true;
+  // Colour labels and recent colours: load once, then save whenever they change.
+  let settingsLoaded = false;
+  void Promise.all([loadSetting("labels"), loadSetting("recentColors")]).then(([labels, recent]) => {
+    const colors = Array.isArray(recent) ? (recent.filter((c) => typeof c === "string" && isCustomColor(c)) as CustomColor[]) : [];
+    annotateSession.set((s) => ({
+      ...s,
+      ...(labels !== undefined ? { labels: readLabels(labels) } : {}),
+      // Keep any picked before loading finished.
+      recentColors: [...s.recentColors, ...colors.filter((c) => !s.recentColors.includes(c))].slice(0, 8),
+    }));
+    settingsLoaded = true;
   });
 
   let last = annotateSession.get();
@@ -33,7 +40,8 @@ export function startAutosave(): void {
     const s = annotateSession.get();
     const prev = last;
     last = s;
-    if (labelsLoaded && s.labels !== prev.labels) void saveLabels(s.labels);
+    if (settingsLoaded && s.labels !== prev.labels) void saveSetting("labels", s.labels);
+    if (settingsLoaded && s.recentColors !== prev.recentColors) void saveSetting("recentColors", s.recentColors);
 
     const saveId = annotateRuntime.saveId;
     if (!saveId || s.status !== "ready") return;

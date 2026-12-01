@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { colorHex } from "@/lib/annotate/colors";
+import { colorHex, edgeHex } from "@/lib/annotate/colors";
 import {
   arrowHead,
   baselineOffset,
@@ -75,13 +75,13 @@ function AnnotationShape({ a, scale, interactive, hideText, onPointerDown, onDou
             width={icon.box.w}
             height={icon.box.h}
             fill={hex}
-            stroke={colorHex("underline", a.color)}
+            stroke={edgeHex(a.color)}
             strokeWidth={1.2}
             rx={1.5}
             filter="drop-shadow(0 1px 1px rgba(0,0,0,0.25))"
           />
           {icon.lines.map(([p, q], i) => (
-            <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={colorHex("underline", a.color)} strokeWidth={1.4} strokeLinecap="round" />
+            <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={edgeHex(a.color)} strokeWidth={1.4} strokeLinecap="round" />
           ))}
           <title>{a.note ? a.note : "Sticky note (empty)"}</title>
         </g>

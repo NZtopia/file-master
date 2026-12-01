@@ -19,7 +19,6 @@ const SETTINGS = "settings";
 const FILE_KEY = "file";
 /** The marks and where the person was, rewritten as they work (small). */
 const MARKS_KEY = "marks";
-const LABELS = "labels";
 /** Bump if the saved shape changes in a way old saves can't be read. */
 export const SAVE_FORMAT = 1;
 
@@ -170,18 +169,21 @@ export async function clearWork(): Promise<void> {
   }
 }
 
-export async function loadLabels(): Promise<unknown> {
+export type SettingKey = "labels" | "recentColors";
+
+/** Reads a setting shared by every file (colour labels, recent colours). */
+export async function loadSetting(key: SettingKey): Promise<unknown> {
   try {
-    return await run(SETTINGS, "readonly", (s) => s.get(LABELS));
+    return await run(SETTINGS, "readonly", (s) => s.get(key));
   } catch {
     return undefined;
   }
 }
 
-export async function saveLabels(labels: Labels): Promise<void> {
+export async function saveSetting(key: SettingKey, value: Labels | string[]): Promise<void> {
   try {
-    await run(SETTINGS, "readwrite", (s) => s.put(labels, LABELS));
+    await run(SETTINGS, "readwrite", (s) => s.put(value, key));
   } catch {
-    // Labels just won't be remembered next time.
+    // It just won't be remembered next time.
   }
 }

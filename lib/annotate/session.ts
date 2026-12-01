@@ -8,10 +8,10 @@
 import { createStore, noteHasWork } from "@/lib/image/sessionStore";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { DEFAULT_LABELS, type Labels } from "./labels";
-import type { Annotation, AnnotationKind, ColorId, DocInfo, Tool } from "./types";
+import type { Annotation, AnnotationKind, ColorId, CustomColor, DocInfo, NamedColor, Tool } from "./types";
 
 /** Which marks the Annotations panel shows. */
-export type PanelFilter = { color: ColorId | "all"; kind: "all" | "notes" | AnnotationKind | "shapes" };
+export type PanelFilter = { color: NamedColor | "other" | "all"; kind: "all" | "notes" | AnnotationKind | "shapes" };
 
 /** Autosave state, shown in the editor footer. */
 export type SaveStatus = "off" | "saving" | "saved" | "full" | "unavailable";
@@ -53,6 +53,8 @@ export type AnnotateState = {
   panelFilter: PanelFilter;
   /** What each highlight colour means (shared by every file on this device). */
   labels: Labels;
+  /** Custom colours picked lately, newest first (shared by every file on this device). */
+  recentColors: CustomColor[];
   saveStatus: SaveStatus;
   /** Message on the upload screen (a file that couldn't be opened, lost work). */
   notice: string | null;
@@ -82,6 +84,7 @@ export const INITIAL_STATE: AnnotateState = {
   showNotes: false,
   panelFilter: { color: "all", kind: "all" },
   labels: DEFAULT_LABELS,
+  recentColors: [],
   saveStatus: "off",
   notice: null,
 };
@@ -223,6 +226,17 @@ export function closeDocument(notice: string | null = null): void {
     fontSize: keep.fontSize,
     showThumbs: keep.showThumbs,
     labels: keep.labels,
+    recentColors: keep.recentColors,
     notice,
   });
+}
+
+const RECENT_LIMIT = 8;
+
+/** Remembers a custom colour so it's easy to pick again. */
+export function rememberColor(c: CustomColor): void {
+  const hex = c.toLowerCase() as CustomColor;
+  annotateSession.set((s) =>
+    s.recentColors[0] === hex ? s : { ...s, recentColors: [hex, ...s.recentColors.filter((x) => x !== hex)].slice(0, RECENT_LIMIT) },
+  );
 }

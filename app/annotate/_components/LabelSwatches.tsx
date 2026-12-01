@@ -5,6 +5,7 @@ import { useStoreField } from "@/lib/image/sessionStore";
 import { COLOR_NAMES, MARKUP_COLORS, swatchHex } from "@/lib/annotate/colors";
 import { cleanLabel, DEFAULT_LABELS, MAX_LABEL_LENGTH, type Labels } from "@/lib/annotate/labels";
 import { annotateSession } from "@/lib/annotate/session";
+import ColorMenu from "./ColorMenu";
 import type { ColorId } from "@/lib/annotate/types";
 
 /**
@@ -42,6 +43,7 @@ export default function LabelSwatches({
           </button>
         ))}
       </div>
+      <ColorMenu value={value} tone={forHighlight ? "soft" : "strong"} onPick={onPick} />
       <LabelEditor />
     </div>
   );

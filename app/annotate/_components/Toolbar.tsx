@@ -14,9 +14,10 @@ import {
   type ZoomMode,
 } from "@/lib/annotate/session";
 import { searchSession } from "@/lib/annotate/searchSession";
-import { TEXT_TOOLS, type Annotation, type AnnotationKind, type ColorId, type Tool } from "@/lib/annotate/types";
+import { TEXT_TOOLS, type Annotation, type AnnotationKind, type ColorId, type NamedColor, type Tool } from "@/lib/annotate/types";
 import DownloadMenu from "./DownloadMenu";
 import HelpPopover from "./HelpPopover";
+import ColorMenu from "./ColorMenu";
 import LabelSwatches from "./LabelSwatches";
 import { Icon, NotesIcon, RedoIcon, SearchIcon, SidebarIcon, TOOL_ICONS, TrashIcon, UndoIcon } from "./icons";
 import { viewerBus } from "./layout";
@@ -232,28 +233,32 @@ function Swatches({
   forHighlight,
   onPick,
 }: {
-  colors: ColorId[];
+  colors: NamedColor[];
   value: ColorId;
   forHighlight: boolean;
   onPick: (c: ColorId) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label="Colour" className="flex items-center gap-1">
-      {colors.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="radio"
-          aria-checked={value === c}
-          aria-label={COLOR_NAMES[c]}
-          title={COLOR_NAMES[c]}
-          onClick={() => onPick(c)}
-          className={`size-6 rounded-full ring-offset-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
-            value === c ? "ring-2 ring-zinc-900" : "ring-1 ring-black/10 hover:scale-110"
-          }`}
-          style={{ background: swatchHex(c, forHighlight) }}
-        />
-      ))}
+    <div className="flex items-center gap-1.5">
+      <div role="radiogroup" aria-label="Colour" className="flex items-center gap-1">
+        {colors.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={value === c}
+            aria-label={COLOR_NAMES[c]}
+            title={COLOR_NAMES[c]}
+            onClick={() => onPick(c)}
+            className={`size-6 rounded-full ring-offset-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
+              value === c ? "ring-2 ring-zinc-900" : "ring-1 ring-black/10 hover:scale-110"
+            }`}
+            style={{ background: swatchHex(c, forHighlight) }}
+          />
+        ))}
+      </div>
+      {/* Extra colours, recent ones and "any colour" */}
+      <ColorMenu value={value} tone={forHighlight ? "soft" : "strong"} onPick={onPick} />
     </div>
   );
 }
@@ -333,7 +338,8 @@ const KIND_NAMES: Record<AnnotationKind, string> = {
 function SelectionOptions({ a }: { a: Annotation }) {
   const palette = paletteFor(a.kind);
   const pickColor = (c: ColorId) => {
-    updateAnnotation(a.id, { color: c });
+    // Several quick changes (e.g. dragging in the colour picker) undo as one step.
+    updateAnnotation(a.id, { color: c }, `color-${a.id}`);
     // Remember it for the next one too.
     if (a.kind === "sticky") set({ stickyColor: c });
     else if (palette === MARKUP_COLORS) set({ markupColor: c });

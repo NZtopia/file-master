@@ -10,7 +10,15 @@
 export type Point = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 
-export type ColorId = "yellow" | "green" | "pink" | "blue" | "red" | "black" | "orange" | "purple";
+/** The built-in colours (the four highlight colours have labels). */
+export type NamedColor = "yellow" | "green" | "pink" | "blue" | "red" | "black" | "orange" | "purple";
+/** Any other colour the person picks, as "#rrggbb". */
+export type CustomColor = `#${string}`;
+export type ColorId = NamedColor | CustomColor;
+
+export function isCustomColor(c: string): c is CustomColor {
+  return /^#[0-9a-f]{6}$/i.test(c);
+}
 
 type Base = {
   id: string;

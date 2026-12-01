@@ -1,12 +1,12 @@
 import { MARKUP_COLORS } from "./colors";
-import type { Annotation, ColorId } from "./types";
+import { isCustomColor, type Annotation, type NamedColor } from "./types";
 
 /**
  * What each highlight colour means, named by the person (e.g. Yellow =
  * "Important"). Shared by every file on this device. Used for highlights,
  * underlines, strikethroughs and sticky notes.
  */
-export type Labels = Record<ColorId, string>;
+export type Labels = Record<NamedColor, string>;
 
 export const DEFAULT_LABELS: Labels = {
   yellow: "Important",
@@ -27,12 +27,14 @@ export function hasLabel(a: Annotation): boolean {
   return a.kind === "highlight" || a.kind === "underline" || a.kind === "strike" || a.kind === "sticky";
 }
 
+/** The label for a mark's colour, or null (marks that don't use labels, or custom colours). */
 export function labelOf(a: Annotation, labels: Labels): string | null {
-  return hasLabel(a) ? labels[a.color] || DEFAULT_LABELS[a.color] : null;
+  if (!hasLabel(a) || isCustomColor(a.color)) return null;
+  return labels[a.color] || DEFAULT_LABELS[a.color];
 }
 
 /** Cleans up a label someone typed (trimmed, not empty, not too long). */
-export function cleanLabel(text: string, color: ColorId): string {
+export function cleanLabel(text: string, color: NamedColor): string {
   const t = text.replace(/\s+/g, " ").trim().slice(0, MAX_LABEL_LENGTH);
   return t || DEFAULT_LABELS[color];
 }

@@ -3,7 +3,7 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useStore } from "@/lib/image/sessionStore";
 import { exportNotes } from "@/lib/annotate/actions";
-import { COLOR_NAMES, colorHex, MARKUP_COLORS, swatchHex } from "@/lib/annotate/colors";
+import { COLOR_NAMES, colorHex, colorName, MARKUP_COLORS, swatchHex } from "@/lib/annotate/colors";
 import { bounds } from "@/lib/annotate/geometry";
 import { hasLabel, labelOf, type Labels } from "@/lib/annotate/labels";
 import { measureText } from "@/lib/annotate/measure";
@@ -14,7 +14,7 @@ import {
   updateAnnotation,
   type PanelFilter,
 } from "@/lib/annotate/session";
-import type { Annotation, Rect } from "@/lib/annotate/types";
+import { isCustomColor, type Annotation, type Rect } from "@/lib/annotate/types";
 import { CloseIcon, DownloadIcon, Icon, TrashIcon } from "./icons";
 import { viewerBus } from "./layout";
 
@@ -33,7 +33,8 @@ const KIND_FILTERS: { value: PanelFilter["kind"]; label: string }[] = [
 ];
 
 function matches(a: Annotation, f: PanelFilter): boolean {
-  if (f.color !== "all" && (!hasLabel(a) || a.color !== f.color)) return false;
+  if (f.color === "other" && !(hasLabel(a) && isCustomColor(a.color))) return false;
+  if (f.color !== "all" && f.color !== "other" && (!hasLabel(a) || a.color !== f.color)) return false;
   if (f.kind === "all") return true;
   if (f.kind === "notes") return "note" in a && !!a.note?.trim();
   if (f.kind === "shapes") return SHAPES.has(a.kind);
@@ -55,6 +56,7 @@ export default function AnnotationsPanel() {
     [s.annotations],
   );
   const shown = sorted.filter(({ a }) => matches(a, filter));
+  const otherCount = s.annotations.filter((a) => hasLabel(a) && isCustomColor(a.color)).length;
   const perColor = (c: (typeof MARKUP_COLORS)[number]) =>
     s.annotations.filter((a) => hasLabel(a) && a.color === c).length;
 
@@ -111,6 +113,17 @@ export default function AnnotationsPanel() {
               <span className="tabular-nums text-zinc-400">{perColor(c)}</span>
             </FilterChip>
           ))}
+          {(otherCount > 0 || filter.color === "other") && (
+            <FilterChip
+              active={filter.color === "other"}
+              onClick={() => setFilter({ color: filter.color === "other" ? "all" : "other" })}
+              title="Highlights and notes in colours you picked yourself (they don't have a label)"
+            >
+              <span className="size-3 shrink-0 rounded-full" style={{ background: "conic-gradient(#ef4444, #eab308, #22c55e, #3b82f6, #ec4899, #ef4444)" }} />
+              Other colours
+              <span className="tabular-nums text-zinc-400">{otherCount}</span>
+            </FilterChip>
+          )}
         </div>
         <label className="flex items-center gap-2 text-xs text-zinc-500">
           Show
@@ -251,7 +264,7 @@ const Item = memo(function Item({
               {a.kind === "text" ? quote : `“${quote}”`}
             </span>
           ) : !label && a.kind !== "sticky" ? (
-            <span className="mt-1 block text-sm text-zinc-500">{COLOR_NAMES[a.color]}</span>
+            <span className="mt-1 block text-sm text-zinc-500">{colorName(a.color)}</span>
           ) : null}
         </button>
         <button
