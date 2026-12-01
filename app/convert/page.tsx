@@ -12,8 +12,9 @@ export default function Page() {
           Convert files
         </h1>
         <p className="mt-4 text-lg text-zinc-500">
-          Turn PNG, JPEG, WebP and AVIF images into PNG, JPEG or WebP, and
-          MP4 videos into MP3 audio, one at a time or many at once.
+          Turn PNG, JPEG, WebP and AVIF images into PNG, JPEG, WebP or HTML,
+          HTML pages into images, and MP4 videos into MP3 audio, one at a
+          time or many at once.
         </p>
       </div>
 

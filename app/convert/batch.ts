@@ -1,6 +1,7 @@
 /**
  * A list of files being converted to one chosen format: images to another
- * image format, or MP4 videos to MP3. Files are converted one at a time:
+ * image format or HTML, HTML pages to images, or MP4 videos to MP3. Files
+ * are converted one at a time:
  * each large image can need hundreds of MB while it converts, so doing
  * several at once could crash the tab.
  *
@@ -9,6 +10,14 @@
  */
 
 import { convertToMp3 } from "./convert-audio";
+import {
+  HTML_TOO_LARGE,
+  MAX_HTML_BYTES,
+  htmlToImage,
+  imageToHtml,
+  inspectHtml,
+  type HtmlInfo,
+} from "./convert-html";
 import {
   DEFAULT_QUALITY,
   assertNotTooLarge,
@@ -42,9 +51,11 @@ export type ConvertedFile = {
   format: OutputFormat;
   /** The quality it was made at; null for formats without one (PNG, MP3). */
   quality: number | null;
+  /** Anything worth knowing about the result, e.g. a long page cut off. */
+  note: string | null;
 };
 
-export type FileInfo = ImageInfo | VideoInfo;
+export type FileInfo = ImageInfo | VideoInfo | HtmlInfo;
 
 export type BatchItem = {
   id: number;
@@ -70,12 +81,14 @@ export type FileProblem = {
 };
 
 const UNREADABLE =
-  "Not a PNG, JPEG, WebP, AVIF or MP4 file we can read. It may be damaged, or a different kind of file with the same ending.";
+  "Not a PNG, JPEG, WebP, AVIF, HTML or MP4 file we can read. It may be damaged, or a different kind of file with the same ending.";
 const UNEXPECTED = "Something went wrong converting this file. Please try again.";
 
 /** What kind of file this really is, judged by its contents. */
 async function inspectFile(file: File): Promise<FileInfo | null> {
-  return (await inspectImage(file)) ?? (await inspectVideo(file));
+  return (
+    (await inspectImage(file)) ?? (await inspectVideo(file)) ?? (await inspectHtml(file))
+  );
 }
 
 async function convertItem(
@@ -84,11 +97,18 @@ async function convertItem(
   quality: number,
   signal: AbortSignal,
   onProgress: (done: number) => void,
-): Promise<Blob> {
-  if (target === "mp3") return convertToMp3(file, { signal, onProgress });
-  // Never queued (it's skipped), but TypeScript needs telling.
-  if (info.format === "mp4") throw new Error("A video can't be converted to an image");
-  return convertImage(file, info, target, quality);
+): Promise<{ blob: Blob; note: string | null }> {
+  const plain = (blob: Blob) => ({ blob, note: null });
+  if (target === "mp3") return plain(await convertToMp3(file, { signal, onProgress }));
+  // The checks below never fail, as unsuitable files are skipped instead of
+  // queued (see canConvert), but TypeScript needs telling.
+  if (info.format === "mp4") throw new Error("A video can only become MP3");
+  if (target === "html") {
+    if (info.format === "html") throw new Error("Already HTML");
+    return plain(await imageToHtml(file, info));
+  }
+  if (info.format === "html") return htmlToImage(file, target, quality);
+  return plain(await convertImage(file, info, target, quality));
 }
 
 export type BatchState = {
@@ -165,10 +185,10 @@ export function createBatch() {
         active = { id, job, controller };
         updateItem(id, job, (item) => ({ ...item, status: "converting" }));
 
-        let blob: Blob | null = null;
+        let converted: { blob: Blob; note: string | null } | null = null;
         let error: string | null = null;
         try {
-          blob = await convertItem(next, target, quality, controller.signal, (done) =>
+          converted = await convertItem(next, target, quality, controller.signal, (done) =>
             updateItem(id, job, (item) => ({ ...item, progress: done })),
           );
         } catch (err) {
@@ -197,15 +217,16 @@ export function createBatch() {
         }
         updateItem(id, job, (item) => ({
           ...item,
-          status: blob ? "done" : "failed",
+          status: converted ? "done" : "failed",
           progress: null,
           error,
-          result: blob && {
-            blob,
-            url: URL.createObjectURL(blob),
+          result: converted && {
+            blob: converted.blob,
+            url: URL.createObjectURL(converted.blob),
             name: outputName(item.file.name, target),
             format: target,
             quality: hasQuality(target) ? quality : null,
+            note: converted.note,
           },
         }));
       }
@@ -231,9 +252,9 @@ export function createBatch() {
     },
 
     /**
-     * Adds files in order. Files that aren't a readable PNG, JPEG, WebP, AVIF
-     * or MP4, images that are too large, videos with no sound, and files that
-     * go past MAX_FILES are left out; the
+     * Adds files in order. Files that aren't a readable PNG, JPEG, WebP, AVIF,
+     * HTML or MP4, images or pages that are too large, videos with no sound,
+     * and files that go past MAX_FILES are left out; the
      * returned promise resolves with what was left out and why.
      */
     add(files: File[]): Promise<FileProblem[]> {
@@ -260,6 +281,11 @@ export function createBatch() {
           if (info.format === "mp4") {
             if (!info.hasSound) {
               problems.push({ name: file.name, message: NO_SOUND });
+              continue;
+            }
+          } else if (info.format === "html") {
+            if (file.size > MAX_HTML_BYTES) {
+              problems.push({ name: file.name, message: HTML_TOO_LARGE });
               continue;
             }
           } else {

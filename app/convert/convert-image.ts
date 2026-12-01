@@ -295,7 +295,7 @@ export function assertNotTooLarge({ width, height }: { width: number; height: nu
   }
 }
 
-function tooLargeForDevice(width: number, height: number) {
+export function tooLargeForDevice(width: number, height: number) {
   return new ConversionError(
     `This image (${formatDimensions(width, height)} pixels) is too large for this device to convert. Try a smaller copy, or convert it on a computer.`,
   );
@@ -306,7 +306,7 @@ function tooLargeForDevice(width: number, height: number) {
  * browsers (notably Safari on iPhone and iPad, at about 16.7 MP) cap canvas
  * size, and past the cap they fail silently instead of throwing.
  */
-function createWorkingCanvas(width: number, height: number) {
+export function createWorkingCanvas(width: number, height: number) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -330,10 +330,6 @@ export async function convertImage(
   /** Percentage, used only for JPEG and WebP. Clamped to the allowed range. */
   quality: number = DEFAULT_QUALITY,
 ): Promise<Blob> {
-  const safeQuality = Number.isFinite(quality)
-    ? Math.min(MAX_QUALITY, Math.max(MIN_QUALITY, Math.round(quality)))
-    : DEFAULT_QUALITY;
-
   // Check size from the header before decoding, so an oversized image is
   // refused before it can use up the device's memory.
   assertNotTooLarge(info);
@@ -375,23 +371,35 @@ export async function convertImage(
       ctx.fillRect(0, 0, width, height);
     }
     ctx.drawImage(bitmap, 0, 0);
-
-    const { mime, label } = FORMATS[target];
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, mime, hasQuality(target) ? safeQuality / 100 : undefined),
-    );
-
-    // No file at all means the browser ran out of room for this image.
-    if (!blob) throw tooLargeForDevice(width, height);
-    // Browsers that can't encode a format silently fall back to PNG,
-    // so check what we actually got before offering it as a download.
-    if (blob.type !== mime) {
-      throw new ConversionError(
-        `Your browser can't create ${label} files. Try Chrome, Edge or Firefox.`,
-      );
-    }
-    return blob;
+    return await encodeCanvas(canvas, target, quality);
   } finally {
     bitmap.close();
   }
+}
+
+/** Saves the canvas as a file in the target format. */
+export async function encodeCanvas(
+  canvas: HTMLCanvasElement,
+  target: ImageOutputFormat,
+  /** Percentage, used only for JPEG and WebP. Clamped to the allowed range. */
+  quality: number,
+): Promise<Blob> {
+  const safeQuality = Number.isFinite(quality)
+    ? Math.min(MAX_QUALITY, Math.max(MIN_QUALITY, Math.round(quality)))
+    : DEFAULT_QUALITY;
+  const { mime, label } = FORMATS[target];
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, mime, hasQuality(target) ? safeQuality / 100 : undefined),
+  );
+
+  // No file at all means the browser ran out of room for this image.
+  if (!blob) throw tooLargeForDevice(canvas.width, canvas.height);
+  // Browsers that can't encode a format silently fall back to PNG,
+  // so check what we actually got before offering it as a download.
+  if (blob.type !== mime) {
+    throw new ConversionError(
+      `Your browser can't create ${label} files. Try Chrome, Edge or Firefox.`,
+    );
+  }
+  return blob;
 }

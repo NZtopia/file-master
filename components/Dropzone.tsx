@@ -17,7 +17,7 @@ export const DEFAULT_ACCEPTED = [
 ];
 
 // Extensions that are accepted as aliases of a badge above.
-const ALIASES: Record<string, string> = { jpeg: "jpg", markdown: "md" };
+const ALIASES: Record<string, string> = { jpeg: "jpg", markdown: "md", htm: "html" };
 
 const GB = 1024 * MB;
 

@@ -40,7 +40,7 @@ const MAX_LABEL = formatLimit(DEFAULT_MAX_BYTES);
 function rejectionMessage({ file, reason }: RejectedFile): string {
   return reason === "size"
     ? `This file is ${formatBytes(file.size)}, which is over the ${MAX_LABEL} limit. Try a smaller copy.`
-    : "Not a PNG, JPEG, WebP, AVIF or MP4 file. Only these types can be converted here.";
+    : "Not a PNG, JPEG, WebP, AVIF, HTML or MP4 file. Only these types can be converted here.";
 }
 
 /** Why a file was left out of the conversion, e.g. "Already PNG". */
@@ -48,6 +48,12 @@ function skipReason(item: BatchItem, target: OutputFormat): string {
   if (item.info.format === target) return `Already ${FORMATS[target].label}`;
   return target === "mp3" ? "Not a video" : "Not an image";
 }
+
+/** Static class names, so Tailwind can find them. */
+const GRID_COLUMNS: Record<number, string> = {
+  4: "grid-cols-2 sm:grid-cols-4",
+  5: "grid-cols-2 sm:grid-cols-5",
+};
 
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`;
@@ -140,15 +146,15 @@ export default function ImageConverter() {
   const failed = items.filter((i) => i.status === "failed").length;
 
   // Offer every format at least one file can be converted to. All PNGs get
-  // JPEG and WebP; all AVIFs get all three image formats, since AVIF is
-  // never an output; MP3 appears once there's a video.
+  // JPEG, WebP and HTML; HTML pages get the three image formats; MP3
+  // appears once there's a video.
   const targets = OUTPUT_FORMATS.filter((f) =>
     items.some((i) => canConvert(i.info.format, f)),
   );
-  // Quality only applies to images, so it's hidden for MP3 and when the
-  // list holds only videos.
-  const hasImages = items.some((i) => !isVideo(i.info.format));
-  const showQuality = hasImages && target !== "mp3";
+  // Quality only applies when making images, so it's hidden for MP3 and
+  // HTML, and when the list holds only videos.
+  const canMakeImages = items.some((i) => !isVideo(i.info.format));
+  const showQuality = canMakeImages && target !== "mp3" && target !== "html";
   const qualityOff = target !== null && !hasQuality(target);
 
   const zipEntries = converted.map((i) => ({
@@ -214,7 +220,7 @@ export default function ImageConverter() {
       <ProblemToast problems={problems} onDismiss={dismissProblems} />
       <div className="space-y-6">
         <Dropzone
-          accepted={["png", "jpg", "webp", "avif", "mp4"]}
+          accepted={["png", "jpg", "webp", "avif", "html", "mp4"]}
           multiple
           showErrors={false}
           onReject={handleReject}
@@ -228,7 +234,7 @@ export default function ImageConverter() {
             </p>
             <div
               className={`mt-3 grid gap-3 ${
-                targets.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "sm:grid-cols-3"
+                GRID_COLUMNS[targets.length] ?? "sm:grid-cols-3"
               }`}
             >
               {targets.map((format) => (
@@ -361,6 +367,7 @@ function FileRow({
   if (result && (status === "done" || updating)) {
     const details = [
       result.quality !== null && `quality ${result.quality}`,
+      result.note,
       updating ? "Updating…" : formatBytes(result.blob.size),
     ].filter(Boolean);
     state = (
@@ -420,7 +427,7 @@ function FileRow({
             FORMATS[info.format].label,
             info.format === "mp4"
               ? info.duration !== null && formatDuration(info.duration)
-              : formatDimensions(info.width, info.height),
+              : info.format !== "html" && formatDimensions(info.width, info.height),
             formatBytes(file.size),
           ]
             .filter(Boolean)
