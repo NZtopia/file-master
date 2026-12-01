@@ -18,11 +18,18 @@ const imageTools: ImageTool[] = [
     description:
       "Make a small or blurry picture bigger and sharper, ready for printing or a big screen.",
   },
+  {
+    name: "Crop & rotate",
+    href: "/image-tools/crop",
+    icon: "crop",
+    description:
+      "Cut out the part you want, straighten a wonky photo, or resize it to fit.",
+  },
 ];
 
 export default function Page() {
   return (
-    <section className="mx-auto max-w-4xl px-4 py-16 sm:px-6 sm:py-20">
+    <section className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-20">
       <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">
         Image tools
       </h1>
@@ -31,7 +38,8 @@ export default function Page() {
         your device, so your photos are never uploaded.
       </p>
 
-      <div className="mt-10 grid gap-4 sm:grid-cols-2">
+      {/* One column on phones, three side by side once there's room (never 2 + 1). */}
+      <div className="mt-10 grid gap-4 md:grid-cols-3">
         {imageTools.map((tool) => (
           <ImageToolCard key={tool.href} tool={tool} />
         ))}

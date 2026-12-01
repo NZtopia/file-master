@@ -45,7 +45,19 @@ export function UpscaleIcon(props: IconProps) {
   );
 }
 
-const icons = { compress: CompressIcon, upscale: UpscaleIcon };
+/** Crop marks with a small rotate arrow: "cut it out, turn it". */
+export function CropIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+      <path d="M2 6h14a2 2 0 0 1 2 2v6" />
+      <path d="M21 4.5A5 5 0 0 0 13.5 3" />
+      <path d="M21 1.5v3h-3" />
+    </Base>
+  );
+}
+
+const icons = { compress: CompressIcon, upscale: UpscaleIcon, crop: CropIcon };
 
 export type ImageTool = {
   name: string;

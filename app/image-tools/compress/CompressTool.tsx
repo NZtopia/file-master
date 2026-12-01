@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { CloseIcon, FileIcon } from "@/components/icons";
 import { MB, formatBytes } from "@/lib/format";
@@ -13,6 +13,7 @@ import type {
   OutputFormat,
 } from "@/lib/image/compressTypes";
 import { estimateSize, updateModel, type SizeModel } from "@/lib/image/estimate";
+import { takeHandOff } from "@/lib/image/handoff";
 import { downloadBlob, makeZip, outputName } from "@/lib/image/zip";
 import Spinner from "../_components/Spinner";
 import CompareViewer, { type ViewerItem } from "./CompareViewer";
@@ -153,6 +154,17 @@ export default function CompressTool() {
       for (const list of urls.values()) list.forEach((u) => URL.revokeObjectURL(u));
       urls.clear();
     };
+  }, []);
+
+  // Picture sent over from another tool ("Compress this" after cropping).
+  // Picked up just after the page settles, so it's only added once.
+  const pickUpHandOff = useEffectEvent(() => {
+    const file = takeHandOff();
+    if (file) addFiles([file]);
+  });
+  useEffect(() => {
+    const id = setTimeout(pickUpHandOff, 0);
+    return () => clearTimeout(id);
   }, []);
 
   function setUrls(id: string, key: "original" | "result", next: string[]) {
