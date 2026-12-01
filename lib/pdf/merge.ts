@@ -10,6 +10,7 @@
  * may not survive the merge.
  */
 import { PDFDocument } from "pdf-lib";
+import { safeFileName } from "../file-name";
 
 const MB = 1024 * 1024;
 export const MAX_MERGE_FILES = 50;
@@ -109,27 +110,7 @@ export async function mergePdfs(
   }
 }
 
-/**
- * Turns whatever the user typed into a safe output filename: no hidden or
- * control characters, none of Windows' reserved characters, no trailing
- * dots/spaces, always ending in ".pdf". Falls back to "combined.pdf".
- */
+/** A safe output filename ending in ".pdf" (see lib/file-name.ts). Falls back to "combined.pdf". */
 export function safeOutputName(input: string, fallback = "combined.pdf"): string {
-  let name = "";
-  for (const ch of input) {
-    const c = ch.codePointAt(0) ?? 0;
-    const hidden =
-      c <= 0x1f ||
-      (c >= 0x7f && c <= 0x9f) ||
-      c === 0x061c ||
-      (c >= 0x200b && c <= 0x200f) ||
-      (c >= 0x202a && c <= 0x202e) ||
-      c === 0x2060 ||
-      (c >= 0x2066 && c <= 0x2069) ||
-      c === 0xfeff;
-    if (hidden) continue;
-    name += '<>:"/\\|?*'.includes(ch) ? "-" : ch;
-  }
-  name = name.trim().replace(/\.pdf$/i, "").replace(/[\s.]+$/, "").slice(0, 200);
-  return name ? `${name}.pdf` : fallback;
+  return safeFileName(input, "pdf", fallback);
 }
