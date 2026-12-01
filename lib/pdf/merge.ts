@@ -1,7 +1,7 @@
 /**
  * Merging PDFs. Framework-free TypeScript (no React / Next.js / DOM-only
- * APIs), so the same code can run in the browser today and in the desktop
- * app's background process later. Functions never throw: they return
+ * APIs), so it is easy to test and runs entirely in the user's browser.
+ * Functions never throw: they return
  * discriminated-union results with short, user-facing messages that never
  * contain the filename (the caller adds a display-safe name itself).
  *
