@@ -79,7 +79,7 @@ async function saveImage(msg: Extract<WorkerRequest, { type: "save-image" }>) {
   ctx.drawImage(full, 0, 0);
   full.close();
   ctx.scale(width / msg.page.width, height / msg.page.height);
-  drawAnnotations(ctx, msg.annotations);
+  drawAnnotations(ctx, msg.annotations, msg.labels);
   const blob = await canvas.convertToBlob({
     type: msg.format === "png" ? "image/png" : "image/jpeg",
     quality: 0.92,

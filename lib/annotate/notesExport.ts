@@ -6,10 +6,9 @@
  * e.g. Combine's "GPT-ready" text file, can reuse it and format it their
  * own way. `notesToMarkdown` is how Annotate formats it for download.
  */
-import { COLOR_NAMES, MARKUP_COLORS } from "./colors";
 import { bounds, type Measure } from "./geometry";
-import type { Labels } from "./labels";
-import { isCustomColor, type Annotation, type DocInfo, type NamedColor } from "./types";
+import { labelFor, type Label } from "./labels";
+import { isCustomColor, type Annotation, type DocInfo } from "./types";
 
 export type NoteItemKind = "highlight" | "underline" | "strike" | "sticky" | "text";
 
@@ -24,10 +23,12 @@ export type NoteItem = {
 };
 
 export type NoteGroup = {
-  /** "other" = highlights in colours the person picked themselves (no label). */
-  color: NamedColor | "other";
-  colorName: string;
+  /** The label's id, or "other" for marks in a one-off custom colour (no label). */
+  labelId: string;
+  /** The label's name ("Important"), or "Other colours". */
   label: string;
+  /** The label's highlight colour, "#rrggbb" (null for "other"). */
+  color: string | null;
   items: NoteItem[];
 };
 
@@ -47,7 +48,7 @@ export type NotesSummary = {
 export function buildNotesSummary(
   doc: DocInfo,
   annotations: Annotation[],
-  labels: Labels,
+  labels: Label[],
   measure: Measure,
   now = new Date(),
 ): NotesSummary {
@@ -57,11 +58,16 @@ export function buildNotesSummary(
     .sort((x, y) => x.a.page - y.a.page || x.box.y - y.box.y || x.box.x - y.box.x)
     .map((x) => x.a);
 
+  // One group per label, in the order of the label bar (deleted labels last, if still used).
+  const ordered = [...labels.filter((l) => !l.hidden), ...labels.filter((l) => l.hidden)];
   const groups: NoteGroup[] = [
-    ...MARKUP_COLORS.map((color) => ({ color, colorName: COLOR_NAMES[color], label: labels[color], items: [] as NoteItem[] })),
-    { color: "other" as const, colorName: "Other colours", label: "Other highlights", items: [] as NoteItem[] },
+    ...ordered.map((l) => ({ labelId: l.id, label: l.name, color: l.color as string | null, items: [] as NoteItem[] })),
+    { labelId: "other", label: "Other colours", color: null, items: [] as NoteItem[] },
   ];
-  const groupOf = (a: Annotation) => groups.find((g) => g.color === (isCustomColor(a.color) ? "other" : a.color));
+  const groupOf = (a: Annotation) => {
+    const label = isCustomColor(a.color) ? null : labelFor(a, labels);
+    return groups.find((g) => g.labelId === (label ? label.id : "other"));
+  };
   const typed: NoteItem[] = [];
   let drawings = 0;
   let shapes = 0;
@@ -142,7 +148,7 @@ function pageList(items: NoteItem[], render: (i: NoteItem) => string): string[] 
   return out;
 }
 
-export function notesToMarkdown(s: NotesSummary, labels: Labels): string {
+export function notesToMarkdown(s: NotesSummary): string {
   const date = new Date(s.exportedAt).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
   const total = countNotes(s);
   const lines: string[] = [
@@ -151,12 +157,8 @@ export function notesToMarkdown(s: NotesSummary, labels: Labels): string {
     `Exported from FileMaster on ${date} · ${total} ${total === 1 ? "item" : "items"} · ${s.source.pages} ${s.source.pages === 1 ? "page" : "pages"}`,
   ];
 
-  if (s.groups.length) {
-    lines.push("", "**Colour key:** " + MARKUP_COLORS.map((c) => `${COLOR_NAMES[c]} = ${inline(labels[c])}`).join(" · "));
-  }
-
   for (const g of s.groups) {
-    lines.push("", g.color === "other" ? "## Other colours" : `## ${inline(g.label)} (${g.colorName})`);
+    lines.push("", `## ${inline(g.label)}`);
     lines.push(
       ...pageList(g.items, (i) => {
         if (i.kind === "sticky") return `- Note: ${block(i.note ?? "", "  ")}`;

@@ -13,10 +13,13 @@ import {
   TEXT_FONT,
 } from "@/lib/annotate/geometry";
 import { measureText } from "@/lib/annotate/measure";
+import type { Label } from "@/lib/annotate/labels";
 import type { Annotation } from "@/lib/annotate/types";
 
 type Props = {
   a: Annotation;
+  /** Colour labels (text marks and sticky notes take their colour from these). */
+  labels: Label[];
   /** Screen pixels per page unit (to keep click areas a sensible size). */
   scale: number;
   /** Whether it reacts to clicks (Select tool, or a note that can be opened). */
@@ -28,8 +31,8 @@ type Props = {
 };
 
 /** One annotation, drawn in SVG in page units. */
-function AnnotationShape({ a, scale, interactive, hideText, onPointerDown, onDoubleClick }: Props) {
-  const hex = colorHex(a.kind, a.color);
+function AnnotationShape({ a, labels, scale, interactive, hideText, onPointerDown, onDoubleClick }: Props) {
+  const hex = colorHex(a.kind, a.color, labels);
   const hitWidth = Math.max(10 / scale, "width" in a ? a.width : 0);
   const events = {
     "data-annot-id": a.id,
@@ -75,13 +78,13 @@ function AnnotationShape({ a, scale, interactive, hideText, onPointerDown, onDou
             width={icon.box.w}
             height={icon.box.h}
             fill={hex}
-            stroke={edgeHex(a.color)}
+            stroke={edgeHex(a.color, labels)}
             strokeWidth={1.2}
             rx={1.5}
             filter="drop-shadow(0 1px 1px rgba(0,0,0,0.25))"
           />
           {icon.lines.map(([p, q], i) => (
-            <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={edgeHex(a.color)} strokeWidth={1.4} strokeLinecap="round" />
+            <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke={edgeHex(a.color, labels)} strokeWidth={1.4} strokeLinecap="round" />
           ))}
           <title>{a.note ? a.note : "Sticky note (empty)"}</title>
         </g>
@@ -157,7 +160,17 @@ export default memo(AnnotationShape);
  * The colour of highlights, in their own layer that blends with the page
  * like a real highlighter (the words underneath stay readable).
  */
-export function HighlightPaint({ list, width, height }: { list: Annotation[]; width: number; height: number }) {
+export function HighlightPaint({
+  list,
+  labels,
+  width,
+  height,
+}: {
+  list: Annotation[];
+  labels: Label[];
+  width: number;
+  height: number;
+}) {
   const marks = list.filter((a) => a.kind === "highlight");
   if (!marks.length) return null;
   return (
@@ -171,7 +184,7 @@ export function HighlightPaint({ list, width, height }: { list: Annotation[]; wi
       {marks.map((a) =>
         a.kind === "highlight"
           ? a.rects.map((r, i) => (
-              <rect key={`${a.id}-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill={colorHex(a.kind, a.color)} />
+              <rect key={`${a.id}-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} fill={colorHex(a.kind, a.color, labels)} />
             ))
           : null,
       )}

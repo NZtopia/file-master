@@ -1,6 +1,7 @@
+import { findLabel, highlightFill, inkFor, usesLabels, type Label } from "./labels";
 import { isCustomColor, type AnnotationKind, type ColorId, type CustomColor, type NamedColor } from "./types";
 
-/** Colours for highlights, underlines, strikethroughs and sticky notes (they have labels). */
+/** The colour names older saves used for highlights (now the ids of the four built-in labels). */
 export const MARKUP_COLORS: NamedColor[] = ["yellow", "green", "pink", "blue"];
 
 /** Colours for the pen, shapes and text boxes. */
@@ -15,18 +16,6 @@ export const COLOR_NAMES: Record<NamedColor, string> = {
   black: "Black",
   orange: "Orange",
   purple: "Purple",
-};
-
-/** Soft colours, drawn underneath text like a highlighter pen. */
-const LIGHT: Record<NamedColor, string> = {
-  yellow: "#fde047",
-  green: "#86efac",
-  pink: "#f9a8d4",
-  blue: "#93c5fd",
-  red: "#fca5a5",
-  black: "#d4d4d8",
-  orange: "#fdba74",
-  purple: "#d8b4fe",
 };
 
 /** Strong colours, for lines and text. */
@@ -81,45 +70,51 @@ export const MORE_STRONG: { hex: CustomColor; name: string }[] = [
   { hex: "#ffffff", name: "White" },
 ];
 
-/** A readable name for any colour ("Pink", or "Custom colour #12ab34"). */
+/** A readable name for a pen/shape colour ("Red", "Navy", or "Custom colour #12AB34"). */
 export function colorName(c: ColorId): string {
   if (isCustomColor(c)) {
     const preset = [...MORE_SOFT, ...MORE_STRONG].find((p) => p.hex.toLowerCase() === c.toLowerCase());
     return preset ? preset.name : `Custom colour ${c.toUpperCase()}`;
   }
-  return COLOR_NAMES[c];
+  return c in COLOR_NAMES ? COLOR_NAMES[c as NamedColor] : "Colour";
 }
 
-const SOFT_KINDS = new Set<AnnotationKind>(["highlight", "sticky"]);
+/** Used if a mark points to a label that no longer exists at all. */
+const MISSING = "#d4d4d8";
 
 /**
- * The colour an annotation is actually drawn in. Named colours come in a
- * soft (highlighter) and a strong (ink) version; custom colours are used
- * exactly as picked.
+ * The base colour of a mark: its label's colour for text marks and sticky
+ * notes, or its own colour for drawings.
  */
-export function colorHex(kind: AnnotationKind, color: ColorId): string {
-  if (isCustomColor(color)) return color;
-  return SOFT_KINDS.has(kind) ? LIGHT[color] : STRONG[color];
+function baseHex(kind: AnnotationKind, color: ColorId, labels: Label[]): { hex: string; named?: NamedColor } {
+  if (isCustomColor(color)) return { hex: color };
+  if (usesLabels(kind)) return { hex: findLabel(labels, color)?.color ?? MISSING };
+  return { hex: STRONG[color as NamedColor] ?? MISSING, named: color as NamedColor };
 }
 
-/** The swatch to show for a colour choice in the toolbar. */
-export function swatchHex(color: ColorId, forHighlight: boolean): string {
-  if (isCustomColor(color)) return color;
-  return forHighlight ? LIGHT[color] : STRONG[color];
+/**
+ * The colour an annotation is actually drawn in.
+ * - Highlights and sticky notes: the (readable) highlighter colour.
+ * - Underlines and strikethroughs: a deeper version, so the line shows.
+ * - Pen, shapes and text: exactly their colour.
+ */
+export function colorHex(kind: AnnotationKind, color: ColorId, labels: Label[]): string {
+  const { hex, named } = baseHex(kind, color, labels);
+  if (named) return STRONG[named] ?? hex;
+  if (kind === "highlight" || kind === "sticky") return highlightFill(hex);
+  if (kind === "underline" || kind === "strike") return inkFor(hex);
+  return hex;
 }
 
 /** The border of a sticky note: a darker version of its colour. */
-export function edgeHex(color: ColorId): string {
-  if (!isCustomColor(color)) return STRONG[color];
-  const [r, g, b] = rgb01(color);
-  const d = (v: number) => Math.round(v * 255 * 0.55).toString(16).padStart(2, "0");
-  return `#${d(r)}${d(g)}${d(b)}`;
+export function edgeHex(color: ColorId, labels: Label[]): string {
+  return inkFor(baseHex("sticky", color, labels).hex);
 }
 
-export function paletteFor(kind: AnnotationKind): NamedColor[] {
-  return kind === "highlight" || kind === "underline" || kind === "strike" || kind === "sticky"
-    ? MARKUP_COLORS
-    : DRAW_COLORS;
+/** The swatch for a pen/shape colour choice in the toolbar. */
+export function swatchHex(color: ColorId): string {
+  if (isCustomColor(color)) return color;
+  return STRONG[color as NamedColor] ?? MISSING;
 }
 
 /** "#rrggbb" to 0..1 channels (for PDF colours). */

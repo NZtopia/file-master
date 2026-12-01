@@ -2,7 +2,8 @@
 
 import type { ReactNode } from "react";
 import { useStore } from "@/lib/image/sessionStore";
-import { COLOR_NAMES, paletteFor, swatchHex, MARKUP_COLORS, DRAW_COLORS } from "@/lib/annotate/colors";
+import { COLOR_NAMES, swatchHex, DRAW_COLORS } from "@/lib/annotate/colors";
+import { usesLabels } from "@/lib/annotate/labels";
 import {
   annotateSession,
   deleteAnnotation,
@@ -14,11 +15,11 @@ import {
   type ZoomMode,
 } from "@/lib/annotate/session";
 import { searchSession } from "@/lib/annotate/searchSession";
-import { TEXT_TOOLS, type Annotation, type AnnotationKind, type ColorId, type NamedColor, type Tool } from "@/lib/annotate/types";
+import { TEXT_TOOLS, type Annotation, type AnnotationKind, type ColorId, type LabelId, type NamedColor, type Tool } from "@/lib/annotate/types";
 import DownloadMenu from "./DownloadMenu";
 import HelpPopover from "./HelpPopover";
 import ColorMenu from "./ColorMenu";
-import LabelSwatches from "./LabelSwatches";
+import LabelBar from "./LabelBar";
 import { Icon, NotesIcon, RedoIcon, SearchIcon, SidebarIcon, TOOL_ICONS, TrashIcon, UndoIcon } from "./icons";
 import { viewerBus } from "./layout";
 import { TOOL_GROUPS } from "./toolInfo";
@@ -230,12 +231,10 @@ export function ToolBar() {
 function Swatches({
   colors,
   value,
-  forHighlight,
   onPick,
 }: {
   colors: NamedColor[];
   value: ColorId;
-  forHighlight: boolean;
   onPick: (c: ColorId) => void;
 }) {
   return (
@@ -253,12 +252,12 @@ function Swatches({
             className={`size-6 rounded-full ring-offset-2 transition focus-visible:outline-2 focus-visible:outline-accent ${
               value === c ? "ring-2 ring-zinc-900" : "ring-1 ring-black/10 hover:scale-110"
             }`}
-            style={{ background: swatchHex(c, forHighlight) }}
+            style={{ background: swatchHex(c) }}
           />
         ))}
       </div>
       {/* Extra colours, recent ones and "any colour" */}
-      <ColorMenu value={value} tone={forHighlight ? "soft" : "strong"} onPick={onPick} />
+      <ColorMenu value={value} tone="strong" onPick={onPick} />
     </div>
   );
 }
@@ -305,14 +304,14 @@ function ToolOptions({ tool }: { tool: Tool }) {
   }
   if (tool === "eraser") return <p className="text-xs text-zinc-500">Rub over pen strokes to remove them.</p>;
   if (TEXT_TOOLS.has(tool)) {
-    return <LabelSwatches value={s.markupColor} forHighlight={tool !== "underline" && tool !== "strike"} onPick={(c) => set({ markupColor: c })} />;
+    return <LabelBar value={s.markupColor} onPick={(id) => set({ markupColor: id })} />;
   }
   if (tool === "sticky") {
-    return <LabelSwatches value={s.stickyColor} forHighlight onPick={(c) => set({ stickyColor: c })} />;
+    return <LabelBar value={s.stickyColor} onPick={(id) => set({ stickyColor: id })} />;
   }
   return (
     <>
-      <Swatches colors={DRAW_COLORS} value={s.drawColor} forHighlight={false} onPick={(c) => set({ drawColor: c })} />
+      <Swatches colors={DRAW_COLORS} value={s.drawColor} onPick={(c) => set({ drawColor: c })} />
       {tool === "pen" && <SizePicker label="Thickness" options={PEN_WIDTHS} value={s.penWidth} unit="" onPick={(n) => set({ penWidth: n })} />}
       {(tool === "rect" || tool === "ellipse" || tool === "arrow" || tool === "line") && (
         <SizePicker label="Thickness" options={PEN_WIDTHS} value={s.shapeWidth} unit="" onPick={(n) => set({ shapeWidth: n })} />
@@ -336,22 +335,24 @@ const KIND_NAMES: Record<AnnotationKind, string> = {
 };
 
 function SelectionOptions({ a }: { a: Annotation }) {
-  const palette = paletteFor(a.kind);
+  const labelled = usesLabels(a.kind);
+  const pickLabel = (id: LabelId) => {
+    updateAnnotation(a.id, { color: id });
+    // Use it for the next one too.
+    set(a.kind === "sticky" ? { stickyColor: id } : { markupColor: id });
+  };
   const pickColor = (c: ColorId) => {
     // Several quick changes (e.g. dragging in the colour picker) undo as one step.
     updateAnnotation(a.id, { color: c }, `color-${a.id}`);
-    // Remember it for the next one too.
-    if (a.kind === "sticky") set({ stickyColor: c });
-    else if (palette === MARKUP_COLORS) set({ markupColor: c });
-    else set({ drawColor: c });
+    set({ drawColor: c });
   };
   return (
     <>
       <span className="text-xs font-medium text-zinc-500">{KIND_NAMES[a.kind]}</span>
-      {palette === MARKUP_COLORS ? (
-        <LabelSwatches value={a.color} forHighlight={a.kind === "highlight" || a.kind === "sticky"} onPick={pickColor} />
+      {labelled ? (
+        <LabelBar value={a.color} onPick={pickLabel} />
       ) : (
-        <Swatches colors={palette} value={a.color} forHighlight={false} onPick={pickColor} />
+        <Swatches colors={DRAW_COLORS} value={a.color} onPick={pickColor} />
       )}
       {"width" in a && (
         <SizePicker label="Thickness" options={PEN_WIDTHS} value={a.width} unit="" onPick={(n) => updateAnnotation(a.id, { width: n })} />

@@ -1,4 +1,4 @@
-import type { Labels } from "./labels";
+import type { Label } from "./labels";
 import type { Annotation, PageInfo } from "./types";
 
 export type SaveMode = "editable" | "flat";
@@ -13,8 +13,8 @@ export type WorkerRequest =
       mode: SaveMode;
       pages: PageInfo[];
       annotations: Annotation[];
-      /** Colour labels, saved as each comment's subject (Acrobat shows it). */
-      labels: Labels;
+      /** Colour labels: their colours, and their names as each comment's subject (Acrobat shows it). */
+      labels: Label[];
     }
   | {
       type: "save-image";
@@ -23,6 +23,7 @@ export type WorkerRequest =
       format: ImageFormat;
       page: PageInfo;
       annotations: Annotation[];
+      labels: Label[];
     };
 
 export type WorkerFailure =

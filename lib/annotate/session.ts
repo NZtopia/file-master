@@ -7,11 +7,11 @@
  */
 import { createStore, noteHasWork } from "@/lib/image/sessionStore";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { DEFAULT_LABELS, type Labels } from "./labels";
-import type { Annotation, AnnotationKind, ColorId, CustomColor, DocInfo, NamedColor, Tool } from "./types";
+import { DEFAULT_LABELS, type Label } from "./labels";
+import type { Annotation, AnnotationKind, ColorId, CustomColor, DocInfo, LabelId, Tool } from "./types";
 
 /** Which marks the Annotations panel shows. */
-export type PanelFilter = { color: NamedColor | "other" | "all"; kind: "all" | "notes" | AnnotationKind | "shapes" };
+export type PanelFilter = { color: LabelId | "other" | "all"; kind: "all" | "notes" | AnnotationKind | "shapes" };
 
 /** Autosave state, shown in the editor footer. */
 export type SaveStatus = "off" | "saving" | "saved" | "full" | "unavailable";
@@ -29,9 +29,9 @@ export type AnnotateState = {
   past: Annotation[][];
   future: Annotation[][];
   tool: Tool;
-  /** Last colour picked for text marks / sticky notes, and for pen, shapes and text. */
-  markupColor: ColorId;
-  stickyColor: ColorId;
+  /** Last label picked for text marks / sticky notes, and colour for pen, shapes and text. */
+  markupColor: LabelId;
+  stickyColor: LabelId;
   drawColor: ColorId;
   penWidth: number;
   shapeWidth: number;
@@ -51,8 +51,8 @@ export type AnnotateState = {
   /** Whether the Annotations panel is open. */
   showNotes: boolean;
   panelFilter: PanelFilter;
-  /** What each highlight colour means (shared by every file on this device). */
-  labels: Labels;
+  /** Colour labels and what they mean (shared by every file on this device). */
+  labels: Label[];
   /** Custom colours picked lately, newest first (shared by every file on this device). */
   recentColors: CustomColor[];
   saveStatus: SaveStatus;

@@ -56,7 +56,7 @@ export function exportNotes(): number {
   const s = annotateSession.get();
   if (!s.doc) return 0;
   const summary = buildNotesSummary(s.doc, s.annotations, s.labels, measureText);
-  const md = notesToMarkdown(summary, s.labels);
+  const md = notesToMarkdown(summary);
   const base = s.doc.name.replace(/\.[^.]+$/, "") || "file";
   downloadBlob(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${base}-notes.md`);
   return countNotes(summary);

@@ -80,7 +80,7 @@ export default function DownloadMenu() {
     try {
       const res = isPdf
         ? await ask({ type: "save-pdf", file, mode: choice.id as SaveMode, pages: doc.pages, annotations, labels })
-        : await ask({ type: "save-image", file, format: choice.id as ImageFormat, page: doc.pages[0], annotations });
+        : await ask({ type: "save-image", file, format: choice.id as ImageFormat, page: doc.pages[0], annotations, labels });
       if (res.type === "error") {
         setMessage({ tone: "error", text: FAILURES[res.reason] });
       } else if (res.type === "saved") {

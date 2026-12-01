@@ -3,9 +3,9 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import { useStore } from "@/lib/image/sessionStore";
 import { exportNotes } from "@/lib/annotate/actions";
-import { COLOR_NAMES, colorHex, colorName, MARKUP_COLORS, swatchHex } from "@/lib/annotate/colors";
+import { colorHex, colorName } from "@/lib/annotate/colors";
 import { bounds } from "@/lib/annotate/geometry";
-import { hasLabel, labelOf, type Labels } from "@/lib/annotate/labels";
+import { highlightFill, labelFor, shownLabels, usesLabels, type Label } from "@/lib/annotate/labels";
 import { measureText } from "@/lib/annotate/measure";
 import { describeKind } from "@/lib/annotate/notesExport";
 import {
@@ -33,8 +33,8 @@ const KIND_FILTERS: { value: PanelFilter["kind"]; label: string }[] = [
 ];
 
 function matches(a: Annotation, f: PanelFilter): boolean {
-  if (f.color === "other" && !(hasLabel(a) && isCustomColor(a.color))) return false;
-  if (f.color !== "all" && f.color !== "other" && (!hasLabel(a) || a.color !== f.color)) return false;
+  if (f.color === "other" && !(usesLabels(a.kind) && isCustomColor(a.color))) return false;
+  if (f.color !== "all" && f.color !== "other" && (!usesLabels(a.kind) || a.color !== f.color)) return false;
   if (f.kind === "all") return true;
   if (f.kind === "notes") return "note" in a && !!a.note?.trim();
   if (f.kind === "shapes") return SHAPES.has(a.kind);
@@ -56,9 +56,9 @@ export default function AnnotationsPanel() {
     [s.annotations],
   );
   const shown = sorted.filter(({ a }) => matches(a, filter));
-  const otherCount = s.annotations.filter((a) => hasLabel(a) && isCustomColor(a.color)).length;
-  const perColor = (c: (typeof MARKUP_COLORS)[number]) =>
-    s.annotations.filter((a) => hasLabel(a) && a.color === c).length;
+  const otherCount = s.annotations.filter((a) => usesLabels(a.kind) && isCustomColor(a.color)).length;
+  const perLabel = (id: string) => s.annotations.filter((a) => usesLabels(a.kind) && a.color === id).length;
+  const labels = shownLabels(s.labels, s.annotations);
 
   // A note was asked for (marker clicked, new note): make sure the filter doesn't hide it.
   useEffect(() => {
@@ -101,16 +101,16 @@ export default function AnnotationsPanel() {
           <FilterChip active={filter.color === "all"} onClick={() => setFilter({ color: "all" })}>
             All colours
           </FilterChip>
-          {MARKUP_COLORS.map((c) => (
+          {labels.map((l) => (
             <FilterChip
-              key={c}
-              active={filter.color === c}
-              onClick={() => setFilter({ color: filter.color === c ? "all" : c })}
-              title={`${COLOR_NAMES[c]} = ${s.labels[c]}`}
+              key={l.id}
+              active={filter.color === l.id}
+              onClick={() => setFilter({ color: filter.color === l.id ? "all" : l.id })}
+              title={`Show only “${l.name}”`}
             >
-              <span className="size-3 shrink-0 rounded-full ring-1 ring-black/10" style={{ background: swatchHex(c, true) }} />
-              <span className="max-w-20 truncate">{s.labels[c]}</span>
-              <span className="tabular-nums text-zinc-400">{perColor(c)}</span>
+              <span className="size-3 shrink-0 rounded-full ring-1 ring-black/10" style={{ background: highlightFill(l.color) }} />
+              <span className="max-w-24 truncate">{l.name}</span>
+              <span className="tabular-nums text-zinc-400">{perLabel(l.id)}</span>
             </FilterChip>
           ))}
           {(otherCount > 0 || filter.color === "other") && (
@@ -209,13 +209,14 @@ const Item = memo(function Item({
 }: {
   a: Annotation;
   box: Rect;
-  labels: Labels;
+  labels: Label[];
   selected: boolean;
   focus: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const itemRef = useRef<HTMLLIElement>(null);
-  const label = labelOf(a, labels);
+  const labelObj = labelFor(a, labels);
+  const label = labelObj?.name ?? null;
   const note = "note" in a ? a.note : undefined;
   const quote = a.kind === "highlight" || a.kind === "underline" || a.kind === "strike" ? a.text : a.kind === "text" ? a.text : null;
   const isMarkup = a.kind === "highlight" || a.kind === "underline" || a.kind === "strike";
@@ -251,7 +252,7 @@ const Item = memo(function Item({
           <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-zinc-500">
             <span
               className="inline-block size-2.5 shrink-0 rounded-full ring-1 ring-black/10"
-              style={{ background: label ? swatchHex(a.color, true) : colorHex(a.kind, a.color) }}
+              style={{ background: labelObj ? highlightFill(labelObj.color) : colorHex(a.kind, a.color, labels) }}
             />
             {label && <span className="font-medium text-zinc-700">{label}</span>}
             {label && <span aria-hidden="true">·</span>}

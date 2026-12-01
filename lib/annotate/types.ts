@@ -14,7 +14,17 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type NamedColor = "yellow" | "green" | "pink" | "blue" | "red" | "black" | "orange" | "purple";
 /** Any other colour the person picks, as "#rrggbb". */
 export type CustomColor = `#${string}`;
-export type ColorId = NamedColor | CustomColor;
+/**
+ * A colour label (see labels.ts). Highlights, underlines, strikethroughs
+ * and sticky notes store one of these, so they follow the label's colour.
+ * The first four match the colour names older saves used.
+ */
+export type LabelId = "yellow" | "green" | "pink" | "blue" | `lbl-${string}`;
+/**
+ * What a mark's colour is: a label (text marks and sticky notes), a
+ * built-in colour (pen, shapes, text), or a colour picked exactly.
+ */
+export type ColorId = NamedColor | CustomColor | LabelId;
 
 export function isCustomColor(c: string): c is CustomColor {
   return /^#[0-9a-f]{6}$/i.test(c);

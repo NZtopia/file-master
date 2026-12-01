@@ -150,7 +150,10 @@ export function isValidAnnotation(a: unknown): a is Annotation {
   if (!a || typeof a !== "object") return false;
   const x = a as Record<string, unknown>;
   if (typeof x.id !== "string" || !Number.isInteger(x.page) || (x.page as number) < 0) return false;
-  if (typeof x.color !== "string" || !(COLORS.has(x.color) || isCustomColor(x.color))) return false;
+  // A built-in colour, an exact colour, or a label the person added ("lbl-…").
+  if (typeof x.color !== "string" || !(COLORS.has(x.color) || isCustomColor(x.color) || /^lbl-[a-z0-9]+$/.test(x.color))) {
+    return false;
+  }
   switch (x.kind) {
     case "highlight":
     case "underline":

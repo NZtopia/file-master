@@ -314,7 +314,7 @@ export default function AnnotationLayer({ index, info, scale, pageRef }: Props) 
 
   return (
     <>
-      <HighlightPaint list={list} width={info.width} height={info.height} />
+      <HighlightPaint list={list} labels={s.labels} width={info.width} height={info.height} />
       <svg
         className="absolute inset-0 z-[2] h-full w-full overflow-visible"
         viewBox={`0 0 ${info.width} ${info.height}`}
@@ -325,6 +325,7 @@ export default function AnnotationLayer({ index, info, scale, pageRef }: Props) 
           <AnnotationShape
             key={a.id}
             a={a}
+            labels={s.labels}
             scale={scale}
             interactive={interactive}
             hideText={editing?.id === a.id}
@@ -340,7 +341,7 @@ export default function AnnotationLayer({ index, info, scale, pageRef }: Props) 
           ) : null,
         )}
 
-        {draft && <AnnotationShape a={draft} scale={scale} interactive={false} />}
+        {draft && <AnnotationShape a={draft} labels={s.labels} scale={scale} interactive={false} />}
 
         {box && (
           <rect
@@ -498,7 +499,7 @@ function TextEditor({ a, scale }: { a: Extract<Annotation, { kind: "text" }>; sc
         fontFamily: TEXT_FONT,
         fontSize: a.fontSize * scale,
         lineHeight: LINE_HEIGHT,
-        color: colorHex("text", a.color),
+        color: colorHex("text", a.color, []),
         whiteSpace: "pre-wrap",
         overflowWrap: "anywhere",
       }}

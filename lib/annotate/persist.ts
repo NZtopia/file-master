@@ -7,7 +7,7 @@
  * Every call here fails softly: if storage is blocked (some private
  * windows) or full, Annotate still works, it just can't autosave.
  */
-import type { Labels } from "./labels";
+import type { Label } from "./labels";
 import type { Annotation } from "./types";
 import type { ZoomMode } from "./session";
 
@@ -180,7 +180,7 @@ export async function loadSetting(key: SettingKey): Promise<unknown> {
   }
 }
 
-export async function saveSetting(key: SettingKey, value: Labels | string[]): Promise<void> {
+export async function saveSetting(key: SettingKey, value: Label[] | string[]): Promise<void> {
   try {
     await run(SETTINGS, "readwrite", (s) => s.put(value, key));
   } catch {

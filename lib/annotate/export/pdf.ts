@@ -60,7 +60,7 @@ import {
   wrapText,
 } from "../geometry";
 import type { SaveMode, SaveNote } from "../exportTypes";
-import { labelOf, type Labels } from "../labels";
+import { labelOf, type Label } from "../labels";
 import type { Annotation, PageInfo, Point, Rect } from "../types";
 
 type Matrix = [number, number, number, number, number, number];
@@ -95,7 +95,7 @@ export async function savePdf(
   pageInfo: PageInfo[],
   annotations: Annotation[],
   mode: SaveMode,
-  labels: Labels,
+  labels: Label[],
 ): Promise<{ bytes: Uint8Array; notes: SaveNote[] }> {
   let doc: PDFDocument;
   try {
@@ -128,7 +128,7 @@ export async function savePdf(
     const toPdf = invert(info.transform);
 
     for (const a of list) {
-      const drawing = draw(a, font, notes);
+      const drawing = draw(a, font, notes, labels);
       if (!drawing) continue;
       const box = inflate(drawing.box, 1);
       // Form space: the annotation's box with y pointing up, origin at its bottom-left.
@@ -153,7 +153,7 @@ export async function savePdf(
         const name = page.node.newXObject(`FMAnnot${formCount++}`, form);
         page.pushOperators(pushGraphicsState(), drawObject(name), popGraphicsState());
       } else {
-        addAnnotation(ctx, page, a, form, toPdf, box, font, labelOf(a, labels));
+        addAnnotation(ctx, page, a, form, toPdf, box, font, labels);
       }
     }
   }
@@ -221,8 +221,8 @@ function safeText(font: PDFFont, text: string, notes: Set<SaveNote>): string {
   return out;
 }
 
-function draw(a: Annotation, font: PDFFont | null, notes: Set<SaveNote>): Drawing | null {
-  const hex = colorHex(a.kind, a.color);
+function draw(a: Annotation, font: PDFFont | null, notes: Set<SaveNote>, labels: Label[]): Drawing | null {
+  const hex = colorHex(a.kind, a.color, labels);
   const round = [setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round)];
   switch (a.kind) {
     case "highlight":
@@ -250,7 +250,7 @@ function draw(a: Annotation, font: PDFFont | null, notes: Set<SaveNote>): Drawin
     }
     case "sticky": {
       const icon = stickyIcon(a.at);
-      const edge = edgeHex(a.color);
+      const edge = edgeHex(a.color, labels);
       return {
         box: inflate(icon.box, 1),
         ops: (to) => [
@@ -388,9 +388,10 @@ function addAnnotation(
   toPdf: Matrix,
   box: Rect,
   font: PDFFont | null,
-  label: string | null,
+  labels: Label[],
 ) {
-  const [r, g, b] = rgb01(colorHex(a.kind, a.color));
+  const label = labelOf(a, labels);
+  const [r, g, b] = rgb01(colorHex(a.kind, a.color, labels));
   const dict: Record<string, unknown> = {
     Type: "Annot",
     Subtype: SUBTYPE[a.kind],
@@ -420,7 +421,7 @@ function addAnnotation(
       note = a.note;
       break;
     case "text": {
-      const [tr, tg, tb] = rgb01(colorHex("text", a.color));
+      const [tr, tg, tb] = rgb01(colorHex("text", a.color, labels));
       dict.Contents = PDFHexString.fromText(a.text);
       dict.DA = PDFString.of(`/Helv ${a.fontSize} Tf ${tr.toFixed(3)} ${tg.toFixed(3)} ${tb.toFixed(3)} rg`);
       if (font) dict.DR = { Font: { Helv: font.ref } };

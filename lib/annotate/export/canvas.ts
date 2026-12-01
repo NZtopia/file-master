@@ -12,6 +12,7 @@ import {
   wrapText,
   TEXT_FONT,
 } from "../geometry";
+import type { Label } from "../labels";
 import type { Annotation, Rect } from "../types";
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
@@ -21,16 +22,16 @@ function rectPath(ctx: Ctx, r: Rect) {
   ctx.rect(r.x, r.y, r.w, r.h);
 }
 
-export function drawAnnotations(ctx: Ctx, annotations: Annotation[]) {
+export function drawAnnotations(ctx: Ctx, annotations: Annotation[], labels: Label[]) {
   for (const a of annotations) {
     ctx.save();
-    drawOne(ctx, a);
+    drawOne(ctx, a, labels);
     ctx.restore();
   }
 }
 
-function drawOne(ctx: Ctx, a: Annotation) {
-  const hex = colorHex(a.kind, a.color);
+function drawOne(ctx: Ctx, a: Annotation, labels: Label[]) {
+  const hex = colorHex(a.kind, a.color, labels);
   ctx.strokeStyle = hex;
   ctx.fillStyle = hex;
   ctx.lineCap = "round";
@@ -54,7 +55,7 @@ function drawOne(ctx: Ctx, a: Annotation) {
     case "sticky": {
       const icon = stickyIcon(a.at);
       ctx.fillRect(icon.box.x, icon.box.y, icon.box.w, icon.box.h);
-      ctx.strokeStyle = edgeHex(a.color);
+      ctx.strokeStyle = edgeHex(a.color, labels);
       ctx.lineWidth = 1.2;
       ctx.lineJoin = "miter";
       ctx.strokeRect(icon.box.x + 0.6, icon.box.y + 0.6, icon.box.w - 1.2, icon.box.h - 1.2);
