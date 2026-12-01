@@ -17,6 +17,7 @@ import { searchSession } from "@/lib/annotate/searchSession";
 import { TEXT_TOOLS, type Annotation, type AnnotationKind, type ColorId, type Tool } from "@/lib/annotate/types";
 import DownloadMenu from "./DownloadMenu";
 import HelpPopover from "./HelpPopover";
+import LabelSwatches from "./LabelSwatches";
 import { Icon, NotesIcon, RedoIcon, SearchIcon, SidebarIcon, TOOL_ICONS, TrashIcon, UndoIcon } from "./icons";
 import { viewerBus } from "./layout";
 import { TOOL_GROUPS } from "./toolInfo";
@@ -66,9 +67,7 @@ export function FileBar() {
   const search = useStore(searchSession);
   if (!s.doc) return null;
   const pages = s.doc.pages.length;
-  const noteCount = s.annotations.filter(
-    (a) => a.kind === "sticky" || ("note" in a && a.note !== undefined),
-  ).length;
+  const markCount = s.annotations.length;
 
   return (
     <div className="flex items-center gap-1 overflow-x-auto border-b border-zinc-100 px-2 py-1.5">
@@ -101,14 +100,14 @@ export function FileBar() {
           type="button"
           onClick={() => annotateSession.set((x) => ({ ...x, showNotes: !x.showNotes }))}
           aria-pressed={s.showNotes}
-          title="Notes"
+          title="List of all your marks and notes"
           className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm transition ${
             s.showNotes ? "bg-accent-soft text-accent-strong" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
           }`}
         >
           <Icon>{NotesIcon}</Icon>
-          <span className="hidden sm:inline">Notes</span>
-          {noteCount > 0 && <span className="tabular-nums text-xs">({noteCount})</span>}
+          <span className="hidden sm:inline">Annotations</span>
+          {markCount > 0 && <span className="tabular-nums text-xs">({markCount})</span>}
         </button>
         <HelpPopover />
         <DownloadMenu />
@@ -301,10 +300,10 @@ function ToolOptions({ tool }: { tool: Tool }) {
   }
   if (tool === "eraser") return <p className="text-xs text-zinc-500">Rub over pen strokes to remove them.</p>;
   if (TEXT_TOOLS.has(tool)) {
-    return <Swatches colors={MARKUP_COLORS} value={s.markupColor} forHighlight={tool !== "underline" && tool !== "strike"} onPick={(c) => set({ markupColor: c })} />;
+    return <LabelSwatches value={s.markupColor} forHighlight={tool !== "underline" && tool !== "strike"} onPick={(c) => set({ markupColor: c })} />;
   }
   if (tool === "sticky") {
-    return <Swatches colors={MARKUP_COLORS} value={s.stickyColor} forHighlight onPick={(c) => set({ stickyColor: c })} />;
+    return <LabelSwatches value={s.stickyColor} forHighlight onPick={(c) => set({ stickyColor: c })} />;
   }
   return (
     <>
@@ -343,7 +342,11 @@ function SelectionOptions({ a }: { a: Annotation }) {
   return (
     <>
       <span className="text-xs font-medium text-zinc-500">{KIND_NAMES[a.kind]}</span>
-      <Swatches colors={palette} value={a.color} forHighlight={a.kind === "highlight" || a.kind === "sticky"} onPick={pickColor} />
+      {palette === MARKUP_COLORS ? (
+        <LabelSwatches value={a.color} forHighlight={a.kind === "highlight" || a.kind === "sticky"} onPick={pickColor} />
+      ) : (
+        <Swatches colors={palette} value={a.color} forHighlight={false} onPick={pickColor} />
+      )}
       {"width" in a && (
         <SizePicker label="Thickness" options={PEN_WIDTHS} value={a.width} unit="" onPick={(n) => updateAnnotation(a.id, { width: n })} />
       )}

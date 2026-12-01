@@ -3,21 +3,23 @@
 import { useEffect, useState } from "react";
 import { useStore } from "@/lib/image/sessionStore";
 import { markSelection } from "@/lib/annotate/actions";
+import { clearAndClose } from "@/lib/annotate/autosave";
 import { canMove, moved } from "@/lib/annotate/geometry";
 import { searchSession } from "@/lib/annotate/searchSession";
 import {
   annotateSession,
   changeAnnotations,
-  closeDocument,
+
   deleteAnnotation,
   redo,
   setTool,
   undo,
 } from "@/lib/annotate/session";
 import { TEXT_TOOLS } from "@/lib/annotate/types";
+import type { SaveStatus } from "@/lib/annotate/session";
 import { helpStore } from "./HelpPopover";
 import { viewerBus } from "./layout";
-import NotesPanel from "./NotesPanel";
+import AnnotationsPanel from "./AnnotationsPanel";
 import SearchBar, { openSearch } from "./SearchBar";
 import Thumbnails from "./Thumbnails";
 import { FileBar, ToolBar } from "./Toolbar";
@@ -148,24 +150,28 @@ export default function Editor() {
         </div>
         {s.showNotes && (
           <div className="absolute inset-y-0 right-0 z-30 shadow-xl sm:static sm:shadow-none">
-            <NotesPanel />
+            <AnnotationsPanel />
           </div>
         )}
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-zinc-100 px-3 py-1.5 text-xs text-zinc-500">
-        <span>Everything stays on your device. Nothing is uploaded.</span>
+        <SaveStatusText status={s.saveStatus} />
         <button
           type="button"
           onClick={() => {
-            const unsaved = annotateSession.get().annotations.length > 0;
-            if (!unsaved || window.confirm("Close this file? Your marks will be lost unless you've downloaded a copy.")) {
+            const marks = annotateSession.get().annotations.length > 0;
+            const question = marks
+              ? "Clear this file and your marks from this device? Download a copy first if you want to keep them."
+              : "Close this file and remove it from this device?";
+            if (window.confirm(question)) {
               searchSession.set((x) => ({ ...x, open: false, query: "", matches: [] }));
-              closeDocument();
+              void clearAndClose();
             }
           }}
-          className="rounded-md px-2 py-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
+          title="Close the file and remove the saved copy from this device"
+          className="shrink-0 rounded-md px-2 py-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900"
         >
-          Close file
+          Clear &amp; close
         </button>
       </div>
 
@@ -184,5 +190,27 @@ export default function Editor() {
         </button>
       )}
     </section>
+  );
+}
+
+const SAVE_TEXT: Record<SaveStatus, string> = {
+  off: "Everything stays on your device. Nothing is uploaded.",
+  saving: "Saving on this device…",
+  saved: "Saved on this device (never uploaded)",
+  full: "Not enough space to save on this device. Download a copy to keep your work.",
+  unavailable: "This browser window can't save your work (private browsing?). Download a copy to keep it.",
+};
+
+function SaveStatusText({ status }: { status: SaveStatus }) {
+  const warn = status === "full" || status === "unavailable";
+  return (
+    <span role="status" className={`flex min-w-0 items-center gap-1.5 ${warn ? "text-amber-700" : ""}`}>
+      {status === "saved" && (
+        <svg viewBox="0 0 16 16" className="size-3.5 shrink-0 text-emerald-600" aria-hidden="true">
+          <path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+      <span className="truncate">{SAVE_TEXT[status]}</span>
+    </span>
   );
 }

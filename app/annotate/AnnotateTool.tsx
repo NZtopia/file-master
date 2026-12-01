@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { createFilePolicy } from "@/lib/files";
-import { useStore, takeLostWorkNote } from "@/lib/image/sessionStore";
-import { LOST_FILE_MESSAGE, openDocument } from "@/lib/annotate/open";
+import { useStore } from "@/lib/image/sessionStore";
+import { startAutosave } from "@/lib/annotate/autosave";
+import { openDocument, restoreSaved } from "@/lib/annotate/open";
 import { annotateSession } from "@/lib/annotate/session";
 import Editor from "./_components/Editor";
 import Spinner from "./_components/Spinner";
@@ -13,12 +14,20 @@ const policy = createFilePolicy(["pdf", "jpg", "png", "webp", "heic"]);
 
 export default function AnnotateTool() {
   const s = useStore(annotateSession);
+  const [restoring, setRestoring] = useState(false);
 
-  // After a refresh the file is gone (nothing is stored yet), so say so instead of showing a blank page.
+  // Bring back the file and marks saved on this device (e.g. after a refresh).
   useEffect(() => {
-    if (annotateSession.get().status === "empty" && takeLostWorkNote("annotate")) {
-      annotateSession.set((x) => ({ ...x, notice: LOST_FILE_MESSAGE }));
-    }
+    startAutosave();
+    if (annotateSession.get().status !== "empty") return;
+    let active = true;
+    queueMicrotask(() => active && setRestoring(true));
+    void restoreSaved().finally(() => {
+      if (active) setRestoring(false);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (s.status === "ready" && s.doc) return <Editor />;
@@ -36,7 +45,7 @@ export default function AnnotateTool() {
         )}
         {s.status === "opening" && (
           <p className="flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 py-6 text-sm text-zinc-500">
-            <Spinner className="size-4" /> Opening your file…
+            <Spinner className="size-4" /> {restoring ? "Bringing back your last file…" : "Opening your file…"}
           </p>
         )}
         {s.notice && (
@@ -44,6 +53,10 @@ export default function AnnotateTool() {
             {s.notice}
           </p>
         )}
+        <p className="text-xs text-zinc-500">
+          Your work is saved in this browser as you go, so you can close the tab and come back later. Only your most
+          recent file is kept.
+        </p>
       </div>
     </div>
   );

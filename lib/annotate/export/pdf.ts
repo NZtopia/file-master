@@ -60,6 +60,7 @@ import {
   wrapText,
 } from "../geometry";
 import type { SaveMode, SaveNote } from "../exportTypes";
+import { labelOf, type Labels } from "../labels";
 import type { Annotation, PageInfo, Point, Rect } from "../types";
 
 type Matrix = [number, number, number, number, number, number];
@@ -94,6 +95,7 @@ export async function savePdf(
   pageInfo: PageInfo[],
   annotations: Annotation[],
   mode: SaveMode,
+  labels: Labels,
 ): Promise<{ bytes: Uint8Array; notes: SaveNote[] }> {
   let doc: PDFDocument;
   try {
@@ -151,7 +153,7 @@ export async function savePdf(
         const name = page.node.newXObject(`FMAnnot${formCount++}`, form);
         page.pushOperators(pushGraphicsState(), drawObject(name), popGraphicsState());
       } else {
-        addAnnotation(ctx, page, a, form, toPdf, box, font);
+        addAnnotation(ctx, page, a, form, toPdf, box, font, labelOf(a, labels));
       }
     }
   }
@@ -386,6 +388,7 @@ function addAnnotation(
   toPdf: Matrix,
   box: Rect,
   font: PDFFont | null,
+  label: string | null,
 ) {
   const [r, g, b] = rgb01(colorHex(a.kind, a.color));
   const dict: Record<string, unknown> = {
@@ -400,6 +403,7 @@ function addAnnotation(
     P: page.ref,
     AP: { N: appearance },
   };
+  if (label) dict.Subj = PDFHexString.fromText(label);
   let note: string | undefined;
 
   switch (a.kind) {

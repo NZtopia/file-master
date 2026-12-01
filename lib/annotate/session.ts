@@ -7,7 +7,14 @@
  */
 import { createStore, noteHasWork } from "@/lib/image/sessionStore";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import type { Annotation, ColorId, DocInfo, Tool } from "./types";
+import { DEFAULT_LABELS, type Labels } from "./labels";
+import type { Annotation, AnnotationKind, ColorId, DocInfo, Tool } from "./types";
+
+/** Which marks the Annotations panel shows. */
+export type PanelFilter = { color: ColorId | "all"; kind: "all" | "notes" | AnnotationKind | "shapes" };
+
+/** Autosave state, shown in the editor footer. */
+export type SaveStatus = "off" | "saving" | "saved" | "full" | "unavailable";
 
 export type ZoomMode = "fit-width" | "fit-page" | number;
 
@@ -41,7 +48,12 @@ export type AnnotateState = {
   /** Whether each page has selectable text (undefined = not checked yet). */
   pageHasText: Record<number, boolean>;
   showThumbs: boolean;
+  /** Whether the Annotations panel is open. */
   showNotes: boolean;
+  panelFilter: PanelFilter;
+  /** What each highlight colour means (shared by every file on this device). */
+  labels: Labels;
+  saveStatus: SaveStatus;
   /** Message on the upload screen (a file that couldn't be opened, lost work). */
   notice: string | null;
 };
@@ -68,6 +80,9 @@ export const INITIAL_STATE: AnnotateState = {
   pageHasText: {},
   showThumbs: true,
   showNotes: false,
+  panelFilter: { color: "all", kind: "all" },
+  labels: DEFAULT_LABELS,
+  saveStatus: "off",
   notice: null,
 };
 
@@ -81,7 +96,9 @@ export const annotateRuntime: {
   picture: ImageBitmap | null;
   /** Bumped whenever a different file is opened, so stale work can be ignored. */
   generation: number;
-} = { file: null, pdf: null, picture: null, generation: 0 };
+  /** Identifies this opening of the file in autosave (null = not autosaved). */
+  saveId: string | null;
+} = { file: null, pdf: null, picture: null, generation: 0, saveId: null };
 
 // ---------- Undo / redo ----------
 
@@ -191,6 +208,7 @@ export function closeDocument(notice: string | null = null): void {
   annotateRuntime.pdf = null;
   annotateRuntime.picture = null;
   annotateRuntime.file = null;
+  annotateRuntime.saveId = null;
   lastGroup = null;
   noteHasWork("annotate", false);
   const keep = annotateSession.get();
@@ -204,6 +222,7 @@ export function closeDocument(notice: string | null = null): void {
     shapeWidth: keep.shapeWidth,
     fontSize: keep.fontSize,
     showThumbs: keep.showThumbs,
+    labels: keep.labels,
     notice,
   });
 }

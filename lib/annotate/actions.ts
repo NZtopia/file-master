@@ -1,4 +1,7 @@
+import { downloadBlob } from "./download";
 import { newId } from "./geometry";
+import { measureText } from "./measure";
+import { buildNotesSummary, countNotes, notesToMarkdown } from "./notesExport";
 import { annotateSession, changeAnnotations } from "./session";
 import { readSelection } from "./textSelection";
 import type { Annotation, TextMarkup, Tool } from "./types";
@@ -46,4 +49,15 @@ export function discardNew(id: string): void {
       editingId: s.editingId === id ? null : s.editingId,
     };
   });
+}
+
+/** Downloads all highlights and notes as a Markdown summary. Returns how many items it had. */
+export function exportNotes(): number {
+  const s = annotateSession.get();
+  if (!s.doc) return 0;
+  const summary = buildNotesSummary(s.doc, s.annotations, s.labels, measureText);
+  const md = notesToMarkdown(summary, s.labels);
+  const base = s.doc.name.replace(/\.[^.]+$/, "") || "file";
+  downloadBlob(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${base}-notes.md`);
+  return countNotes(summary);
 }

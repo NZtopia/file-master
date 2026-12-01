@@ -89,7 +89,7 @@ async function saveImage(msg: Extract<WorkerRequest, { type: "save-image" }>) {
 
 async function savePdfFile(msg: Extract<WorkerRequest, { type: "save-pdf" }>) {
   try {
-    const { bytes, notes } = await savePdf(await msg.file.arrayBuffer(), msg.pages, msg.annotations, msg.mode);
+    const { bytes, notes } = await savePdf(await msg.file.arrayBuffer(), msg.pages, msg.annotations, msg.mode, msg.labels);
     const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" });
     post({ type: "saved", id: msg.id, blob, notes });
   } catch (e) {

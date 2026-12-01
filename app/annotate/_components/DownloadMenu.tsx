@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "@/lib/image/sessionStore";
+import { exportNotes } from "@/lib/annotate/actions";
 import { ask } from "@/lib/annotate/client";
 import { annotatedName, downloadBlob } from "@/lib/annotate/download";
 import type { ImageFormat, SaveMode, SaveNote, WorkerFailure } from "@/lib/annotate/exportTypes";
@@ -75,10 +76,10 @@ export default function DownloadMenu() {
     if (!file || busy) return;
     setBusy(choice.id);
     setMessage(null);
-    const { annotations } = annotateSession.get();
+    const { annotations, labels } = annotateSession.get();
     try {
       const res = isPdf
-        ? await ask({ type: "save-pdf", file, mode: choice.id as SaveMode, pages: doc.pages, annotations })
+        ? await ask({ type: "save-pdf", file, mode: choice.id as SaveMode, pages: doc.pages, annotations, labels })
         : await ask({ type: "save-image", file, format: choice.id as ImageFormat, page: doc.pages[0], annotations });
       if (res.type === "error") {
         setMessage({ tone: "error", text: FAILURES[res.reason] });
@@ -130,6 +131,27 @@ export default function DownloadMenu() {
               </span>
             </button>
           ))}
+          <div className="mx-3 my-1 border-t border-zinc-100" />
+          <button
+            type="button"
+            onClick={() => {
+              const n = exportNotes();
+              if (n === 0) setMessage({ tone: "info", text: "There are no highlights or notes yet, so the summary is empty." });
+              else setOpen(false);
+            }}
+            disabled={busy !== null}
+            className="flex w-full items-start gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-zinc-50 disabled:opacity-60"
+          >
+            <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center text-accent">
+              <Icon className="size-4">{DownloadIcon}</Icon>
+            </span>
+            <span>
+              <span className="block text-sm font-medium text-zinc-900">Notes summary (.md)</span>
+              <span className="block text-xs text-zinc-500">
+                All your highlights and notes as text, grouped by colour label and page. Handy for revision or an AI chat.
+              </span>
+            </span>
+          </button>
           {isPdf && doc.existingAnnotations ? (
             <p className="mx-3 mt-1 mb-2 rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
               This PDF already had {doc.existingAnnotations} comment{doc.existingAnnotations === 1 ? "" : "s"} from

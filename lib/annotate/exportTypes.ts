@@ -1,3 +1,4 @@
+import type { Labels } from "./labels";
 import type { Annotation, PageInfo } from "./types";
 
 export type SaveMode = "editable" | "flat";
@@ -5,7 +6,16 @@ export type ImageFormat = "png" | "jpeg";
 
 export type WorkerRequest =
   | { type: "open-image"; id: number; file: File }
-  | { type: "save-pdf"; id: number; file: File; mode: SaveMode; pages: PageInfo[]; annotations: Annotation[] }
+  | {
+      type: "save-pdf";
+      id: number;
+      file: File;
+      mode: SaveMode;
+      pages: PageInfo[];
+      annotations: Annotation[];
+      /** Colour labels, saved as each comment's subject (Acrobat shows it). */
+      labels: Labels;
+    }
   | {
       type: "save-image";
       id: number;
