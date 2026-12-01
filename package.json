@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@breezystack/lamejs": "1.2.7",
     "@tensorflow/tfjs-backend-cpu": "4.22.0",
     "@tensorflow/tfjs-backend-webgl": "4.22.0",
     "@tensorflow/tfjs-core": "4.22.0",

@@ -16,9 +16,26 @@ import { UploadIcon } from "./icons";
 export const DEFAULT_ACCEPTED: string[] = FILE_TYPES.map((t) => t.extensions[0]);
 
 // Extra extensions accepted as aliases of a badge, e.g. jpeg -> jpg.
-const ALIASES: Record<string, string> = Object.fromEntries(
-  FILE_TYPES.flatMap((t) => t.extensions.slice(1).map((ext) => [ext, t.extensions[0]])),
-);
+// .htm is added by hand: HTML isn't on the lib/files allowlist, but pages
+// that list "html" in `accepted` (the converter) should take .htm too.
+const ALIASES: Record<string, string> = {
+  ...Object.fromEntries(
+    FILE_TYPES.flatMap((t) => t.extensions.slice(1).map((ext) => [ext, t.extensions[0]])),
+  ),
+  htm: "html",
+};
+
+const GB = 1024 * MB;
+
+/** Per-file size limit when a page sets neither `maxBytes` nor `policy`. */
+export const DEFAULT_MAX_BYTES = GB;
+
+/** A size limit for messages: "1 GB", "50 MB". */
+export function formatLimit(bytes: number): string {
+  return bytes >= GB && bytes % GB === 0
+    ? `${bytes / GB} GB`
+    : `${Math.round(bytes / MB)} MB`;
+}
 
 export type RejectedFile = {
   file: File;
@@ -42,7 +59,7 @@ type DropzoneProps = {
    * extension and size are checked.
    */
   policy?: FilePolicy;
-  /** Maximum size per file, in bytes. Defaults to 200 MB. Ignored with `policy`. */
+  /** Maximum size per file, in bytes. Defaults to 1 GB. Ignored with `policy`. */
   maxBytes?: number;
   /** Allowed extensions, lowercase, without the dot. Ignored with `policy`. */
   accepted?: string[];
@@ -62,7 +79,7 @@ export default function Dropzone({
   onFiles,
   onReject,
   policy,
-  maxBytes = 200 * MB,
+  maxBytes = DEFAULT_MAX_BYTES,
   accepted = DEFAULT_ACCEPTED,
   multiple = true,
   showErrors = true,
@@ -77,7 +94,7 @@ export default function Dropzone({
   const errorId = useId();
 
   const limit = policy ? policy.maxBytes : maxBytes;
-  const maxLabel = `${Math.round(limit / MB)} MB`;
+  const maxLabel = formatLimit(limit);
   const badges = policy
     ? policy.allowed.map((id) => getFileType(id).extensions[0])
     : accepted;
