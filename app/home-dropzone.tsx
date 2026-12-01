@@ -3,7 +3,11 @@
 import { useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { FileIcon } from "@/components/icons";
+import { createFilePolicy, FILE_TYPES } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
+
+// The homepage accepts every type on the master allowlist.
+const homePolicy = createFilePolicy(FILE_TYPES.map((t) => t.id));
 
 /**
  * Holds the files chosen on the homepage. For now it only lists them;
@@ -14,7 +18,10 @@ export default function HomeDropzone() {
 
   return (
     <div>
-      <Dropzone onFiles={(added) => setFiles((prev) => [...prev, ...added])} />
+      <Dropzone
+        policy={homePolicy}
+        onFiles={(added) => setFiles((prev) => [...prev, ...added])}
+      />
 
       {files.length > 0 && (
         <div className="mt-4 rounded-2xl border border-zinc-200 bg-white p-4 text-left">
