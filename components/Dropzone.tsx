@@ -19,6 +19,18 @@ export const DEFAULT_ACCEPTED = [
 // Extensions that are accepted as aliases of a badge above.
 const ALIASES: Record<string, string> = { jpeg: "jpg", markdown: "md" };
 
+const GB = 1024 * MB;
+
+/** Per-file size limit when a page doesn't set its own. */
+export const DEFAULT_MAX_BYTES = GB;
+
+/** A size limit for messages: "1 GB", "50 MB". */
+export function formatLimit(bytes: number): string {
+  return bytes >= GB && bytes % GB === 0
+    ? `${bytes / GB} GB`
+    : `${Math.round(bytes / MB)} MB`;
+}
+
 export type RejectedFile = { file: File; reason: "type" | "size" };
 
 type DropzoneProps = {
@@ -26,7 +38,7 @@ type DropzoneProps = {
   onFiles: (files: File[]) => void;
   /** Called with the files that failed validation, and why. */
   onReject?: (rejected: RejectedFile[]) => void;
-  /** Maximum size per file, in bytes. Defaults to 200 MB. */
+  /** Maximum size per file, in bytes. Defaults to 1 GB. */
   maxBytes?: number;
   /** Allowed extensions, lowercase, without the dot. */
   accepted?: string[];
@@ -43,7 +55,7 @@ function extensionOf(name: string): string {
 export default function Dropzone({
   onFiles,
   onReject,
-  maxBytes = 200 * MB,
+  maxBytes = DEFAULT_MAX_BYTES,
   accepted = DEFAULT_ACCEPTED,
   multiple = true,
   showErrors = true,
@@ -52,7 +64,7 @@ export default function Dropzone({
   const [dragging, setDragging] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const errorId = useId();
-  const maxLabel = `${Math.round(maxBytes / MB)} MB`;
+  const maxLabel = formatLimit(maxBytes);
 
   const acceptAttr = [
     ...accepted,

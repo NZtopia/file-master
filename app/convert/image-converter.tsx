@@ -9,30 +9,48 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import Dropzone, { type RejectedFile } from "@/components/Dropzone";
+import Dropzone, {
+  DEFAULT_MAX_BYTES,
+  formatLimit,
+  type RejectedFile,
+} from "@/components/Dropzone";
 import { CloseIcon, FileIcon } from "@/components/icons";
-import { MB, formatBytes } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { MAX_FILES, createBatch, type BatchItem, type FileProblem } from "./batch";
 import {
-  OUTPUT_FORMATS,
   DEFAULT_QUALITY,
-  FORMATS,
   MAX_QUALITY,
   MIN_QUALITY,
   formatDimensions,
-  isLossy,
-  type OutputFormat,
 } from "./convert-image";
+import {
+  FORMATS,
+  OUTPUT_FORMATS,
+  canConvert,
+  hasQuality,
+  isVideo,
+  type OutputFormat,
+} from "./formats";
+import { formatDuration } from "./mp4";
 import ProblemToast, { type Problem } from "./problem-toast";
 import { createZip, uniqueNames, zipFits } from "./zip";
 
-const MAX_BYTES = 200 * MB;
-const MAX_LABEL = `${MAX_BYTES / MB} MB`;
+const MAX_LABEL = formatLimit(DEFAULT_MAX_BYTES);
 
 function rejectionMessage({ file, reason }: RejectedFile): string {
   return reason === "size"
     ? `This file is ${formatBytes(file.size)}, which is over the ${MAX_LABEL} limit. Try a smaller copy.`
-    : "Not a PNG, JPEG, WebP or AVIF file. Only these image types can be converted here.";
+    : "Not a PNG, JPEG, WebP, AVIF or MP4 file. Only these types can be converted here.";
+}
+
+/** Why a file was left out of the conversion, e.g. "Already PNG". */
+function skipReason(item: BatchItem, target: OutputFormat): string {
+  if (item.info.format === target) return `Already ${FORMATS[target].label}`;
+  return target === "mp3" ? "Not a video" : "Not an image";
+}
+
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 let nextProblemId = 1;
@@ -40,7 +58,7 @@ let nextProblemId = 1;
 /** How long the slider must sit still before images are re-converted. */
 const RECONVERT_DELAY_MS = 400;
 
-const ZIP_NAME = "converted-images.zip";
+const ZIP_NAME = "converted-files.zip";
 
 export default function ImageConverter() {
   const [batch] = useState(createBatch);
@@ -119,17 +137,19 @@ export default function ImageConverter() {
   const converted = items.filter((i) => i.status === "done" && i.result);
   const queued = items.filter((i) => i.status !== "idle" && i.status !== "skipped");
   const finished = items.filter((i) => i.status === "done" || i.status === "failed");
-  const skipped = items.filter((i) => i.status === "skipped").length;
   const failed = items.filter((i) => i.status === "failed").length;
 
-  // Offer every format at least one file can be converted to. With a
-  // single source format (e.g. all PNGs), that leaves the other two;
-  // all AVIFs get all three, since AVIF is never an output.
-  const sourceFormats = new Set(items.map((i) => i.info.format));
-  const targets = OUTPUT_FORMATS.filter(
-    (f) => sourceFormats.size !== 1 || !sourceFormats.has(f),
+  // Offer every format at least one file can be converted to. All PNGs get
+  // JPEG and WebP; all AVIFs get all three image formats, since AVIF is
+  // never an output; MP3 appears once there's a video.
+  const targets = OUTPUT_FORMATS.filter((f) =>
+    items.some((i) => canConvert(i.info.format, f)),
   );
-  const qualityOff = target !== null && !isLossy(target);
+  // Quality only applies to images, so it's hidden for MP3 and when the
+  // list holds only videos.
+  const hasImages = items.some((i) => !isVideo(i.info.format));
+  const showQuality = hasImages && target !== "mp3";
+  const qualityOff = target !== null && !hasQuality(target);
 
   const zipEntries = converted.map((i) => ({
     name: i.result!.name,
@@ -171,7 +191,18 @@ export default function ImageConverter() {
     summary = `Converting… ${finished.length} of ${queued.length} done`;
   } else if (target) {
     const parts = [`${converted.length} converted`];
-    if (skipped) parts.push(`${skipped} already ${FORMATS[target].label}`);
+    // e.g. "2 already PNG · 1 not an image"
+    const skipped = items.filter((i) => i.status === "skipped");
+    const already = skipped.filter((i) => i.info.format === target).length;
+    const wrongKind = skipped.length - already;
+    if (already) parts.push(`${already} already ${FORMATS[target].label}`);
+    if (wrongKind) {
+      parts.push(
+        target === "mp3"
+          ? plural(wrongKind, "not a video", "not videos")
+          : plural(wrongKind, "not an image", "not images"),
+      );
+    }
     if (failed) parts.push(`${failed} couldn't be converted`);
     summary = parts.join(" · ");
   }
@@ -183,9 +214,8 @@ export default function ImageConverter() {
       <ProblemToast problems={problems} onDismiss={dismissProblems} />
       <div className="space-y-6">
         <Dropzone
-          accepted={["png", "jpg", "webp", "avif"]}
+          accepted={["png", "jpg", "webp", "avif", "mp4"]}
           multiple
-          maxBytes={MAX_BYTES}
           showErrors={false}
           onReject={handleReject}
           onFiles={handleFiles}
@@ -196,7 +226,11 @@ export default function ImageConverter() {
             <p className="text-sm font-medium text-zinc-900">
               {items.length > 1 ? "Convert all to" : "Convert to"}
             </p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+            <div
+              className={`mt-3 grid gap-3 ${
+                targets.length > 3 ? "grid-cols-2 sm:grid-cols-4" : "sm:grid-cols-3"
+              }`}
+            >
               {targets.map((format) => (
                 <button
                   key={format}
@@ -214,43 +248,45 @@ export default function ImageConverter() {
               ))}
             </div>
 
-            <div className={`mt-6 transition ${qualityOff ? "opacity-50" : ""}`}>
-              <div className="flex items-baseline justify-between">
-                <label htmlFor={qualityId} className="text-sm font-medium text-zinc-900">
-                  Quality
-                </label>
-                <output
-                  htmlFor={qualityId}
-                  className="text-sm font-medium tabular-nums text-zinc-900"
+            {showQuality && (
+              <div className={`mt-6 transition ${qualityOff ? "opacity-50" : ""}`}>
+                <div className="flex items-baseline justify-between">
+                  <label htmlFor={qualityId} className="text-sm font-medium text-zinc-900">
+                    Quality
+                  </label>
+                  <output
+                    htmlFor={qualityId}
+                    className="text-sm font-medium tabular-nums text-zinc-900"
+                  >
+                    {quality}
+                  </output>
+                </div>
+                <input
+                  id={qualityId}
+                  type="range"
+                  min={MIN_QUALITY}
+                  max={MAX_QUALITY}
+                  step={1}
+                  value={quality}
+                  disabled={qualityOff}
+                  onChange={(e) => handleQualityChange(Number(e.target.value))}
+                  aria-describedby={qualityHintId}
+                  className="mt-3 w-full cursor-pointer accent-accent disabled:cursor-not-allowed"
+                />
+                <div
+                  aria-hidden="true"
+                  className="mt-1 flex justify-between text-xs text-zinc-400"
                 >
-                  {quality}
-                </output>
+                  <span>Smaller file</span>
+                  <span>Best quality</span>
+                </div>
+                <p id={qualityHintId} className="mt-2 text-xs text-zinc-500">
+                  {qualityOff
+                    ? "Not used for PNG, which is always lossless."
+                    : "Applies to JPEG and WebP. PNG is always lossless."}
+                </p>
               </div>
-              <input
-                id={qualityId}
-                type="range"
-                min={MIN_QUALITY}
-                max={MAX_QUALITY}
-                step={1}
-                value={quality}
-                disabled={qualityOff}
-                onChange={(e) => handleQualityChange(Number(e.target.value))}
-                aria-describedby={qualityHintId}
-                className="mt-3 w-full cursor-pointer accent-accent disabled:cursor-not-allowed"
-              />
-              <div
-                aria-hidden="true"
-                className="mt-1 flex justify-between text-xs text-zinc-400"
-              >
-                <span>Smaller file</span>
-                <span>Best quality</span>
-              </div>
-              <p id={qualityHintId} className="mt-2 text-xs text-zinc-500">
-                {qualityOff
-                  ? "Not used for PNG, which is always lossless."
-                  : "Applies to JPEG and WebP. PNG is always lossless."}
-              </p>
-            </div>
+            )}
 
             <div className="mt-6 flex items-baseline justify-between border-t border-zinc-100 pt-5">
               <p className="text-sm font-medium text-zinc-900">
@@ -275,6 +311,7 @@ export default function ImageConverter() {
                 <FileRow
                   key={item.id}
                   item={item}
+                  target={target}
                   onRemove={() => batch.remove(item.id)}
                 />
               ))}
@@ -308,8 +345,16 @@ export default function ImageConverter() {
   );
 }
 
-function FileRow({ item, onRemove }: { item: BatchItem; onRemove: () => void }) {
-  const { file, info, status, result } = item;
+function FileRow({
+  item,
+  target,
+  onRemove,
+}: {
+  item: BatchItem;
+  target: OutputFormat | null;
+  onRemove: () => void;
+}) {
+  const { file, info, status, result, progress } = item;
   const updating = (status === "pending" || status === "converting") && result !== null;
 
   let state: ReactNode = null;
@@ -342,13 +387,17 @@ function FileRow({ item, onRemove }: { item: BatchItem; onRemove: () => void }) 
   } else if (status === "pending" || status === "converting") {
     state = (
       <span className="text-sm text-zinc-500">
-        {status === "pending" ? "Waiting…" : "Converting…"}
+        {status === "pending"
+          ? "Waiting…"
+          : progress !== null
+            ? `Converting… ${Math.floor(progress * 100)}%`
+            : "Converting…"}
       </span>
     );
-  } else if (status === "skipped") {
+  } else if (status === "skipped" && target) {
     state = (
       <span className="text-sm text-zinc-400">
-        Already {FORMATS[info.format].label}, skipped
+        {skipReason(item, target)}, skipped
       </span>
     );
   } else if (status === "failed") {
@@ -367,8 +416,15 @@ function FileRow({ item, onRemove }: { item: BatchItem; onRemove: () => void }) 
       <div className="min-w-0 flex-1 basis-48">
         <p className="truncate text-sm font-medium text-zinc-900">{file.name}</p>
         <p className="text-xs text-zinc-500">
-          {FORMATS[info.format].label} · {formatDimensions(info.width, info.height)} ·{" "}
-          {formatBytes(file.size)}
+          {[
+            FORMATS[info.format].label,
+            info.format === "mp4"
+              ? info.duration !== null && formatDuration(info.duration)
+              : formatDimensions(info.width, info.height),
+            formatBytes(file.size),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
       </div>
       <div className="flex items-center gap-3">

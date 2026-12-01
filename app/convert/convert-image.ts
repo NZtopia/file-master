@@ -4,22 +4,13 @@
  * Nothing is uploaded: decoding and encoding happen on the user's device.
  */
 
-/** Formats that can be converted from. */
-export type ImageFormat = "png" | "jpeg" | "webp" | "avif";
-/** Formats that can be converted to. */
-export type OutputFormat = Exclude<ImageFormat, "avif">;
-
-export const FORMATS: Record<
-  ImageFormat,
-  { label: string; mime: string; extension: string }
-> = {
-  png: { label: "PNG", mime: "image/png", extension: "png" },
-  jpeg: { label: "JPEG", mime: "image/jpeg", extension: "jpg" },
-  webp: { label: "WebP", mime: "image/webp", extension: "webp" },
-  avif: { label: "AVIF", mime: "image/avif", extension: "avif" },
-};
-
-export const OUTPUT_FORMATS: OutputFormat[] = ["png", "jpeg", "webp"];
+import {
+  ConversionError,
+  FORMATS,
+  hasQuality,
+  type ImageFormat,
+  type ImageOutputFormat,
+} from "./formats";
 
 /** Image facts read from the file's header, without decoding it. */
 export type ImageInfo = { format: ImageFormat; width: number; height: number };
@@ -35,23 +26,15 @@ export const MIN_QUALITY = 10;
 export const MAX_QUALITY = 100;
 export const DEFAULT_QUALITY = 92;
 
-/** Whether the format discards detail, so quality applies to it. */
-export function isLossy(format: ImageFormat): boolean {
-  return format !== "png";
-}
-
-/** A problem worth showing to the user as-is. */
-export class ConversionError extends Error {}
-
 export function formatDimensions(width: number, height: number): string {
   return `${width.toLocaleString()} × ${height.toLocaleString()}`;
 }
 
-async function readBytes(file: File, start: number, length: number) {
+export async function readBytes(file: Blob, start: number, length: number) {
   return new DataView(await file.slice(start, start + length).arrayBuffer());
 }
 
-const ascii = (view: DataView, start: number, length: number) =>
+export const ascii = (view: DataView, start: number, length: number) =>
   view.byteLength < start + length
     ? ""
     : String.fromCharCode(
@@ -153,10 +136,10 @@ async function jpegSize(file: File) {
 const MAX_META_BYTES = 4 * 1024 * 1024;
 const MAX_MOOV_BYTES = 16 * 1024 * 1024;
 
-type Box = { type: string; start: number; body: number; end: number };
+export type Box = { type: string; start: number; body: number; end: number };
 
 /** The boxes (ISO media file building blocks) between start and end. */
-function* boxesIn(view: DataView, start: number, end: number): Generator<Box> {
+export function* boxesIn(view: DataView, start: number, end: number): Generator<Box> {
   let offset = start;
   while (offset + 8 <= end) {
     let size = view.getUint32(offset);
@@ -175,7 +158,7 @@ function* boxesIn(view: DataView, start: number, end: number): Generator<Box> {
   }
 }
 
-const childBox = (view: DataView, parent: Box, type: string, skip = 0) => {
+export const childBox = (view: DataView, parent: Box, type: string, skip = 0) => {
   for (const box of boxesIn(view, parent.body + skip, parent.end)) {
     if (box.type === type) return box;
   }
@@ -206,7 +189,11 @@ async function avifSize(file: File) {
       }
       if (size < 8 || offset + size > file.size) return null;
 
-      if (type === "ftyp" && size <= 4096) ftyp = await readBytes(file, offset, size);
+      if (type === "ftyp" && size <= 4096) {
+        ftyp = await readBytes(file, offset, size);
+        // Not an AVIF (e.g. an MP4 video): stop before reading the rest.
+        if (!isAvifBrand(ftyp)) return null;
+      }
       if (type === "meta" && size <= MAX_META_BYTES) meta = await readBytes(file, offset, size);
       if (type === "moov" && size <= MAX_MOOV_BYTES) moov = await readBytes(file, offset, size);
       offset += size;
@@ -314,18 +301,6 @@ function tooLargeForDevice(width: number, height: number) {
   );
 }
 
-/** The formats a file of this format can be converted to. */
-export function targetsFor(format: ImageFormat): OutputFormat[] {
-  return OUTPUT_FORMATS.filter((f) => f !== format);
-}
-
-/** "holiday.photo.png" + "webp" → "holiday.photo.webp" */
-export function outputName(originalName: string, target: OutputFormat): string {
-  const dot = originalName.lastIndexOf(".");
-  const base = dot > 0 ? originalName.slice(0, dot) : originalName;
-  return `${base || "image"}.${FORMATS[target].extension}`;
-}
-
 /**
  * Makes a canvas of the given size and checks it actually works. Some
  * browsers (notably Safari on iPhone and iPad, at about 16.7 MP) cap canvas
@@ -351,7 +326,7 @@ function createWorkingCanvas(width: number, height: number) {
 export async function convertImage(
   file: File,
   info: ImageInfo,
-  target: OutputFormat,
+  target: ImageOutputFormat,
   /** Percentage, used only for JPEG and WebP. Clamped to the allowed range. */
   quality: number = DEFAULT_QUALITY,
 ): Promise<Blob> {
@@ -403,7 +378,7 @@ export async function convertImage(
 
     const { mime, label } = FORMATS[target];
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, mime, isLossy(target) ? safeQuality / 100 : undefined),
+      canvas.toBlob(resolve, mime, hasQuality(target) ? safeQuality / 100 : undefined),
     );
 
     // No file at all means the browser ran out of room for this image.

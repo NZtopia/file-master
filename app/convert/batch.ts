@@ -1,23 +1,29 @@
 /**
- * A list of images being converted to one chosen format. Files are
- * converted one at a time: each large image can need hundreds of MB while
- * it converts, so doing several at once could crash the tab.
+ * A list of files being converted to one chosen format: images to another
+ * image format, or MP4 videos to MP3. Files are converted one at a time:
+ * each large image can need hundreds of MB while it converts, so doing
+ * several at once could crash the tab.
  *
  * Kept outside React so the queue can't be confused by re-renders; the
  * component reads it with useSyncExternalStore.
  */
 
+import { convertToMp3 } from "./convert-audio";
 import {
-  ConversionError,
   DEFAULT_QUALITY,
   assertNotTooLarge,
   convertImage,
   inspectImage,
-  isLossy,
-  outputName,
-  type OutputFormat,
   type ImageInfo,
 } from "./convert-image";
+import {
+  ConversionError,
+  canConvert,
+  hasQuality,
+  outputName,
+  type OutputFormat,
+} from "./formats";
+import { NO_SOUND, inspectVideo, type VideoInfo } from "./mp4";
 
 export const MAX_FILES = 50;
 
@@ -26,7 +32,7 @@ export type ItemStatus =
   | "pending" // waiting its turn
   | "converting"
   | "done"
-  | "skipped" // already in the chosen format
+  | "skipped" // already in the chosen format, or can't become it
   | "failed";
 
 export type ConvertedFile = {
@@ -34,15 +40,19 @@ export type ConvertedFile = {
   url: string;
   name: string;
   format: OutputFormat;
-  /** The quality it was made at; null for PNG. */
+  /** The quality it was made at; null for formats without one (PNG, MP3). */
   quality: number | null;
 };
+
+export type FileInfo = ImageInfo | VideoInfo;
 
 export type BatchItem = {
   id: number;
   file: File;
-  info: ImageInfo;
+  info: FileInfo;
   status: ItemStatus;
+  /** Share of a conversion done so far (0–1), for those that report it. */
+  progress: number | null;
   /** The latest finished conversion. Kept while a re-conversion runs. */
   result: ConvertedFile | null;
   /** Bumped whenever the item is queued again, so stale work is dropped. */
@@ -60,8 +70,26 @@ export type FileProblem = {
 };
 
 const UNREADABLE =
-  "Not a PNG, JPEG, WebP or AVIF image we can read. It may be damaged, or a different kind of file with an image name.";
-const UNEXPECTED = "Something went wrong converting this image. Please try again.";
+  "Not a PNG, JPEG, WebP, AVIF or MP4 file we can read. It may be damaged, or a different kind of file with the same ending.";
+const UNEXPECTED = "Something went wrong converting this file. Please try again.";
+
+/** What kind of file this really is, judged by its contents. */
+async function inspectFile(file: File): Promise<FileInfo | null> {
+  return (await inspectImage(file)) ?? (await inspectVideo(file));
+}
+
+async function convertItem(
+  { file, info }: BatchItem,
+  target: OutputFormat,
+  quality: number,
+  signal: AbortSignal,
+  onProgress: (done: number) => void,
+): Promise<Blob> {
+  if (target === "mp3") return convertToMp3(file, { signal, onProgress });
+  // Never queued (it's skipped), but TypeScript needs telling.
+  if (info.format === "mp4") throw new Error("A video can't be converted to an image");
+  return convertImage(file, info, target, quality);
+}
 
 export type BatchState = {
   items: readonly BatchItem[];
@@ -79,9 +107,17 @@ export function createBatch() {
   // don't reappear after the list was emptied.
   let epoch = 0;
   let adding: Promise<void> = Promise.resolve();
+  /** The conversion running now, so it can be stopped if its file goes. */
+  let active: { id: number; job: number; controller: AbortController } | null = null;
 
   function setState(next: Partial<BatchState>) {
     state = { ...state, ...next };
+    // Removed or re-queued while converting: stop, as the result would be
+    // thrown away (matters for videos, which can take minutes).
+    const running = active;
+    if (running && !state.items.some((i) => i.id === running.id && i.job === running.job)) {
+      running.controller.abort();
+    }
     listeners.forEach((listener) => listener());
   }
 
@@ -95,11 +131,13 @@ export function createBatch() {
     if (!target) return { ...item, status: "idle" };
     // A result in the same format stays visible until its replacement is
     // ready; a result in another format is no longer relevant.
-    const keep = item.result?.format === target && item.info.format !== target;
+    const convertible = canConvert(item.info.format, target);
+    const keep = item.result?.format === target && convertible;
     if (!keep) release(item);
     return {
       ...item,
-      status: item.info.format === target ? "skipped" : "pending",
+      status: convertible ? "pending" : "skipped",
+      progress: null,
       result: keep ? item.result : null,
       job: item.job + 1,
     };
@@ -123,20 +161,28 @@ export function createBatch() {
         const { target, quality } = state;
         if (!next || !target) break;
         const { id, job } = next;
+        const controller = new AbortController();
+        active = { id, job, controller };
         updateItem(id, job, (item) => ({ ...item, status: "converting" }));
 
         let blob: Blob | null = null;
         let error: string | null = null;
         try {
-          blob = await convertImage(next.file, next.info, target, quality);
+          blob = await convertItem(next, target, quality, controller.signal, (done) =>
+            updateItem(id, job, (item) => ({ ...item, progress: done })),
+          );
         } catch (err) {
-          if (err instanceof ConversionError) {
+          if (controller.signal.aborted) {
+            // Stopped on purpose; dropped just below.
+          } else if (err instanceof ConversionError) {
             error = err.message;
           } else {
             // Unexpected errors are logged so bugs don't go unnoticed.
             console.error(err);
             error = UNEXPECTED;
           }
+        } finally {
+          active = null;
         }
 
         const current = state.items.find((item) => item.id === id);
@@ -152,13 +198,14 @@ export function createBatch() {
         updateItem(id, job, (item) => ({
           ...item,
           status: blob ? "done" : "failed",
+          progress: null,
           error,
           result: blob && {
             blob,
             url: URL.createObjectURL(blob),
             name: outputName(item.file.name, target),
             format: target,
-            quality: isLossy(target) ? quality : null,
+            quality: hasQuality(target) ? quality : null,
           },
         }));
       }
@@ -184,8 +231,9 @@ export function createBatch() {
     },
 
     /**
-     * Adds files in order. Files that aren't a readable PNG, JPEG, WebP or AVIF,
-     * that are too large, or that go past MAX_FILES are left out; the
+     * Adds files in order. Files that aren't a readable PNG, JPEG, WebP, AVIF
+     * or MP4, images that are too large, videos with no sound, and files that
+     * go past MAX_FILES are left out; the
      * returned promise resolves with what was left out and why.
      */
     add(files: File[]): Promise<FileProblem[]> {
@@ -203,23 +251,31 @@ export function createBatch() {
             });
             break;
           }
-          const info = await inspectImage(file).catch(() => null);
+          const info = await inspectFile(file).catch(() => null);
           if (epoch !== startEpoch) break;
           if (!info) {
             problems.push({ name: file.name, message: UNREADABLE });
             continue;
           }
-          try {
-            assertNotTooLarge(info);
-          } catch (err) {
-            problems.push({ name: file.name, message: (err as Error).message });
-            continue;
+          if (info.format === "mp4") {
+            if (!info.hasSound) {
+              problems.push({ name: file.name, message: NO_SOUND });
+              continue;
+            }
+          } else {
+            try {
+              assertNotTooLarge(info);
+            } catch (err) {
+              problems.push({ name: file.name, message: (err as Error).message });
+              continue;
+            }
           }
           const item = requeue({
             id: nextId++,
             file,
             info,
             status: "idle",
+            progress: null,
             result: null,
             job: 0,
             error: null,
@@ -250,10 +306,20 @@ export function createBatch() {
       setState({ items: [], target: null });
     },
 
-    /** Converts everything to this format, at this quality. */
+    /**
+     * Converts everything to this format, at this quality. Choosing the
+     * same settings again only retries failed files, so clicking MP3 twice
+     * doesn't redo minutes of work.
+     */
     convertAll(target: OutputFormat, quality: number) {
+      const unchanged =
+        target === state.target && (!hasQuality(target) || quality === state.quality);
       setState({ target, quality });
-      setState({ items: state.items.map(requeue) });
+      setState({
+        items: state.items.map((item) =>
+          unchanged && item.status !== "failed" ? item : requeue(item),
+        ),
+      });
       void run();
     },
 
@@ -261,7 +327,7 @@ export function createBatch() {
     setQuality(quality: number) {
       if (quality === state.quality) return;
       setState({ quality });
-      if (state.target && isLossy(state.target)) {
+      if (state.target && hasQuality(state.target)) {
         setState({ items: state.items.map(requeue) });
         void run();
       }
