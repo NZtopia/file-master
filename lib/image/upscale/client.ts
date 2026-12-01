@@ -36,7 +36,6 @@ function spawn(): Worker {
  */
 export class UpscaleJob {
   private worker: Worker;
-  private pendingEncode: ((blob: Blob | null) => void) | null = null;
   private finished = false;
 
   constructor(file: File, method: UpscaleMethod, scale: UpscaleScale, private handlers: UpscaleHandlers) {
@@ -71,18 +70,11 @@ export class UpscaleJob {
       case "done":
         this.finished = true;
         this.handlers.onDone(msg);
-        break;
-      case "encoded":
-        this.pendingEncode?.(msg.blob);
-        this.pendingEncode = null;
+        // The result is kept as a PNG, so the worker's memory can go now.
+        this.worker.terminate();
         break;
       case "error":
-        if (this.pendingEncode) {
-          this.pendingEncode(null);
-          this.pendingEncode = null;
-        } else {
-          this.fail(msg.error);
-        }
+        this.fail(msg.error);
         break;
     }
   }
@@ -94,21 +86,27 @@ export class UpscaleJob {
     this.worker.terminate();
   }
 
-  /** Re-save the finished picture as PNG or JPG. */
-  encode(format: OutputType): Promise<Blob | null> {
-    return new Promise((resolve) => {
-      this.pendingEncode = resolve;
-      const request: WorkerRequest = { type: "encode", format };
-      this.worker.postMessage(request);
-    });
-  }
-
-  /** Stop now (Cancel button), or free memory when done with the result. */
+  /** Stop now (Cancel button, or replaced by a new upscale). */
   dispose() {
     this.finished = true;
-    this.pendingEncode?.(null);
     this.worker.terminate();
   }
+}
+
+/** Re-saves a finished PNG in another format, in a short-lived worker. */
+export function reencode(blob: Blob, format: OutputType): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    const worker = spawn();
+    const finish = (out: Blob | null) => {
+      worker.terminate();
+      resolve(out);
+    };
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) =>
+      finish(event.data.type === "encoded" ? event.data.blob : null);
+    worker.onerror = () => finish(null);
+    const request: WorkerRequest = { type: "reencode", blob, format };
+    worker.postMessage(request);
+  });
 }
 
 /** Download an AI option's files ahead of time, so it works offline later. */

@@ -14,8 +14,8 @@ export type UpscaleErrorCode =
 
 export type WorkerRequest =
   | { type: "upscale"; file: File; method: UpscaleMethod; scale: UpscaleScale }
-  /** Re-save the last result in another format (the worker keeps it in memory). */
-  | { type: "encode"; format: OutputType }
+  /** Re-save a finished picture (PNG) in another format. */
+  | { type: "reencode"; blob: Blob; format: OutputType }
   /** Download and save an AI option's files so it works offline later. */
   | { type: "prepare"; method: AiMethod };
 

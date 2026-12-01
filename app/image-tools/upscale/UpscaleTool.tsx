@@ -3,7 +3,20 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Dropzone from "@/components/Dropzone";
 import { MB } from "@/lib/format";
-import { UpscaleJob, prepareOffline, type UpscaleResult } from "@/lib/image/upscale/client";
+import {
+  LOST_WORK_MESSAGE,
+  noteHasWork,
+  takeLostWorkNote,
+  useStoreField,
+} from "@/lib/image/sessionStore";
+import { UpscaleJob, prepareOffline, reencode } from "@/lib/image/upscale/client";
+import {
+  clearUpscaleResult,
+  clearUpscaleSession,
+  setUpscaleJob,
+  upscaleLinks,
+  upscaleSession,
+} from "@/lib/image/upscale/session";
 import { checkSize, outputSize } from "@/lib/image/upscale/limits";
 import { DOWNLOAD_LABEL, isSaved } from "@/lib/image/upscale/modelFiles";
 import type {
@@ -11,7 +24,6 @@ import type {
   OutputType,
   UpscaleErrorCode,
   UpscaleMethod,
-  UpscaleScale,
   UpscaleStage,
 } from "@/lib/image/upscale/types";
 import { downloadBlob, outputName } from "@/lib/image/zip";
@@ -117,41 +129,35 @@ async function detectCapabilities(): Promise<Capabilities> {
   return { webgpu, webgl };
 }
 
-// ---------- State ----------
-
-type Picture = { file: File; url: string; width: number; height: number };
-
-type Run =
-  | { phase: "idle"; message?: string }
-  | {
-      phase: "running";
-      stage: UpscaleStage;
-      done: number;
-      total: number;
-      download: { loaded: number; total: number } | null;
-      startedAt: number;
-      enlargingSince: number | null;
-    }
-  | { phase: "done"; result: UpscaleResult; url: string; method: UpscaleMethod; scale: UpscaleScale; tookMs: number }
-  | { phase: "error"; error: UpscaleErrorCode };
 
 export default function UpscaleTool() {
-  const [picture, setPicture] = useState<Picture | null>(null);
-  const [pictureError, setPictureError] = useState<string | null>(null);
-  const [scale, setScale] = useState<UpscaleScale>(2);
-  const [method, setMethod] = useState<UpscaleMethod>("standard");
+  // Work that must survive leaving the page lives in the session store.
+  const [picture, setPicture] = useStoreField(upscaleSession, "picture");
+  const [pictureError, setPictureError] = useStoreField(upscaleSession, "pictureError");
+  const [scale, setScale] = useStoreField(upscaleSession, "scale");
+  const [method, setMethod] = useStoreField(upscaleSession, "method");
+  const [run, setRun] = useStoreField(upscaleSession, "run");
+  // Just for this visit.
   const [saved, setSaved] = useState<Record<AiMethod, boolean>>({ "ai-quick": false, "ai-best": false });
   const [saving, setSaving] = useState<Partial<Record<AiMethod, number>>>({});
   const [caps, setCaps] = useState<Capabilities | null>(null);
-  const [run, setRun] = useState<Run>({ phase: "idle" });
   const [now, setNow] = useState(0);
   const [zoom, setZoom] = useState({ scale: 1, fit: false });
   const [encoding, setEncoding] = useState<OutputType | null>(null);
   const online = useOnline();
 
-  const jobRef = useRef<UpscaleJob | null>(null);
   const zoomRef = useRef<ZoomCompareHandle>(null);
-  const urlsRef = useRef<string[]>([]);
+
+  // After a refresh the picture is gone: say so (once) instead of a blank page.
+  useEffect(() => {
+    if (!upscaleSession.get().picture && takeLostWorkNote("upscale")) {
+      upscaleSession.set((s) => ({ ...s, pictureError: LOST_WORK_MESSAGE }));
+    }
+  }, []);
+  const hasWork = !!picture;
+  useEffect(() => {
+    noteHasWork("upscale", hasWork);
+  }, [hasWork]);
 
   // What this device can do, and which AI options are already saved.
   useEffect(() => {
@@ -165,14 +171,9 @@ export default function UpscaleTool() {
     };
   }, []);
 
-  // Clean up workers and picture memory when leaving the page.
-  useEffect(() => {
-    const urls = urlsRef.current;
-    return () => {
-      jobRef.current?.dispose();
-      urls.forEach((u) => URL.revokeObjectURL(u));
-    };
-  }, []);
+  // Note: no clean-up when leaving the page. Next.js only hides this page,
+  // and the picture, result and any running upscale should be here when
+  // the person comes back. Memory is freed when they replace or clear it.
 
   // Tick once a second while working, for the time-left estimate.
   const running = run.phase === "running";
@@ -182,34 +183,15 @@ export default function UpscaleTool() {
     return () => clearInterval(id);
   }, [running]);
 
-  function track(url: string) {
-    urlsRef.current.push(url);
-    return url;
-  }
-  function release(url: string) {
-    URL.revokeObjectURL(url);
-    urlsRef.current = urlsRef.current.filter((u) => u !== url);
-  }
-
-  function clearResult() {
-    jobRef.current?.dispose();
-    jobRef.current = null;
-    if (run.phase === "done") release(run.url);
-  }
-
   async function choosePicture(files: File[]) {
     const file = files[0];
     if (!file) return;
-    clearResult();
-    setRun({ phase: "idle" });
-    if (picture) release(picture.url);
-    setPicture(null);
-    setPictureError(null);
+    clearUpscaleSession();
     try {
       const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
       const { width, height } = bitmap;
       bitmap.close();
-      setPicture({ file, url: track(URL.createObjectURL(file)), width, height });
+      setPicture({ file, url: upscaleLinks.make(file), width, height });
     } catch {
       setPictureError(ERROR_TEXT.broken);
     }
@@ -217,14 +199,16 @@ export default function UpscaleTool() {
 
   function start() {
     if (!picture) return;
-    clearResult();
+    clearUpscaleResult();
     const startedAt = Date.now();
     setNow(startedAt);
     setRun({ phase: "running", stage: "starting", done: 0, total: 0, download: null, startedAt, enlargingSince: null });
     const usedMethod = method;
     const usedScale = scale;
 
-    jobRef.current = new UpscaleJob(picture.file, usedMethod, usedScale, {
+    // Progress and the result go to the session store, so they arrive even
+    // if the person is on another page at the time.
+    setUpscaleJob(new UpscaleJob(picture.file, usedMethod, usedScale, {
       onStage: (stage) =>
         setRun((r) =>
           r.phase === "running"
@@ -239,22 +223,18 @@ export default function UpscaleTool() {
         setRun({
           phase: "done",
           result,
-          url: track(URL.createObjectURL(result.blob)),
+          url: upscaleLinks.make(result.blob),
           method: usedMethod,
           scale: usedScale,
           tookMs: Date.now() - startedAt,
         });
       },
-      onError: (error) => {
-        jobRef.current = null;
-        setRun({ phase: "error", error });
-      },
-    });
+      onError: (error) => setRun({ phase: "error", error }),
+    }));
   }
 
   function cancel() {
-    jobRef.current?.dispose();
-    jobRef.current = null;
+    setUpscaleJob(null);
     setRun({ phase: "idle", message: "Cancelled. Nothing was changed." });
   }
 
@@ -266,7 +246,7 @@ export default function UpscaleTool() {
       return;
     }
     setEncoding(format);
-    const blob = await jobRef.current?.encode(format);
+    const blob = await reencode(run.result.blob, format);
     setEncoding(null);
     if (blob) downloadBlob(blob, name);
   }
@@ -330,16 +310,11 @@ export default function UpscaleTool() {
           </div>
           <button
             type="button"
-            disabled={run.phase === "running"}
-            onClick={() => {
-              clearResult();
-              release(picture.url);
-              setPicture(null);
-              setRun({ phase: "idle" });
-            }}
-            className="shrink-0 rounded-lg px-3 py-2 text-sm text-zinc-500 transition hover:text-zinc-900 disabled:opacity-40"
+            onClick={clearUpscaleSession}
+            title="Forget this picture and its result (stops any upscale in progress)"
+            className="shrink-0 rounded-lg px-3 py-2 text-sm text-zinc-500 transition hover:text-zinc-900"
           >
-            Choose another
+            Start over
           </button>
         </section>
       )}

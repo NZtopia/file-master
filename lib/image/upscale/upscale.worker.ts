@@ -9,9 +9,6 @@ import { FILES, isSaved, getFiles, ModelUnavailableError } from "./modelFiles";
 import { upscaleTiled } from "./tiling";
 import type { UpscaleErrorCode, WorkerRequest, WorkerResponse } from "./types";
 
-/** The last finished picture, kept so it can be re-saved as PNG or JPG. */
-let result: OffscreenCanvas | null = null;
-
 const post = (msg: WorkerResponse) => self.postMessage(msg);
 
 class UpscaleError extends Error {
@@ -23,20 +20,20 @@ class UpscaleError extends Error {
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
-    if (msg.type === "encode") {
-      if (!result) throw new UpscaleError("failed");
-      let source = result;
+    if (msg.type === "reencode") {
+      const bitmap = await createImageBitmap(msg.blob);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new UpscaleError("out-of-memory");
       if (msg.format === "jpeg") {
         // JPG can't be see-through: put the picture on white first, not black.
-        source = new OffscreenCanvas(result.width, result.height);
-        const ctx = source.getContext("2d");
-        if (!ctx) throw new UpscaleError("out-of-memory");
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, source.width, source.height);
-        ctx.drawImage(result, 0, 0);
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
       const type = msg.format === "png" ? "image/png" : "image/jpeg";
-      const blob = await source.convertToBlob({ type, quality: 0.92 });
+      const blob = await canvas.convertToBlob({ type, quality: 0.92 });
       post({ type: "encoded", blob, format: msg.format });
     } else if (msg.type === "prepare") {
       await getFiles(FILES[msg.method], (loaded, total) => post({ type: "download", loaded, total }));
@@ -66,7 +63,6 @@ async function upscale(
   method: "standard" | "ai-quick" | "ai-best",
   scale: 2 | 4,
 ): Promise<void> {
-  result = null;
   const head: Bytes = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
   const sniffed = sniffImage(head);
   if (!sniffed || sniffed.kind === "heic") throw new UpscaleError("not-image");
@@ -132,7 +128,6 @@ async function upscale(
 
     post({ type: "stage", stage: "finishing" });
     const blob = await out.convertToBlob({ type: "image/png" });
-    result = out;
     post({
       type: "done",
       blob,

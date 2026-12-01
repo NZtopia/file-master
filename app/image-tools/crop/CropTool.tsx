@@ -4,7 +4,20 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Dropzone from "@/components/Dropzone";
 import { MB, formatBytes } from "@/lib/format";
-import { CropFailure, CropSession } from "@/lib/image/crop/client";
+import { CropFailure } from "@/lib/image/crop/client";
+import {
+  clearCropResult,
+  clearCropSession,
+  cropLinks,
+  cropSession,
+  cropWorker,
+  isLoaded,
+  markLoaded,
+  type AspectId,
+  type History,
+  type Snapshot,
+} from "@/lib/image/crop/session";
+import { LOST_WORK_MESSAGE, noteHasWork, takeLostWorkNote, useStoreField } from "@/lib/image/sessionStore";
 import {
   flipped,
   initialEdit,
@@ -24,7 +37,6 @@ import CropEditor, { type CropEditorHandle } from "./CropEditor";
 
 // ---------- Options and wording ----------
 
-type AspectId = "free" | "original" | "1:1" | "4:5" | "16:9" | "9:16" | "4:3" | "3:2" | "custom";
 
 const ASPECTS: { id: AspectId; label: string; ratio?: number }[] = [
   { id: "free", label: "Free" },
@@ -63,9 +75,7 @@ const NOTE_TEXT: Record<CropNote, string> = {
 const MAX_SIDE = 20_000;
 
 // ---------- Undo / redo ----------
-
-type Snapshot = { edit: EditState; aspect: AspectId; custom: { w: number; h: number } | null };
-type History = { past: Snapshot[]; present: Snapshot; future: Snapshot[]; group?: string; at?: number };
+// Snapshot and History types live in lib/image/crop/session.ts.
 
 function record(h: History, next: Snapshot, group?: string): History {
   const now = Date.now();
@@ -76,29 +86,36 @@ function record(h: History, next: Snapshot, group?: string): History {
 
 // ---------- Component ----------
 
-type Picture = { file: File; preview: ImageBitmap; width: number; height: number; hasAlpha: boolean };
-type Result = { blob: Blob; url: string; ext: string; width: number; height: number; notes: CropNote[] };
-
 export default function CropTool() {
   const router = useRouter();
-  const [picture, setPicture] = useState<Picture | null>(null);
+  // Work that must survive leaving the page lives in the session store; the
+  // worker with the full-size picture lives there too. There's deliberately
+  // no clean-up on leaving: Next.js only hides this page.
+  const [picture, setPicture] = useStoreField(cropSession, "picture");
+  const [error, setError] = useStoreField(cropSession, "error");
+  const [history, setHistory] = useStoreField(cropSession, "history");
+  const [customText, setCustomText] = useStoreField(cropSession, "customText");
+  const [format, setFormat] = useStoreField(cropSession, "format");
+  const [strip, setStrip] = useStoreField(cropSession, "strip");
+  const [phase, setPhase] = useStoreField(cropSession, "phase");
+  const [result, setResult] = useStoreField(cropSession, "result");
+  // Just for this visit.
   const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<History | null>(null);
   const [draft, setDraft] = useState<EditState | null>(null);
-  const [customText, setCustomText] = useState({ w: "", h: "" });
-  const [format, setFormat] = useState<CropFormat>("original");
-  const [strip, setStrip] = useState(true);
   const [zoomPct, setZoomPct] = useState(100);
-  const [phase, setPhase] = useState<"edit" | "rendering" | "preview">("edit");
-  const [result, setResult] = useState<Result | null>(null);
 
-  const sessionRef = useRef<CropSession | null>(null);
   const editorRef = useRef<CropEditorHandle>(null);
 
+  // After a refresh the picture is gone: say so (once).
   useEffect(() => {
-    return () => sessionRef.current?.dispose();
+    if (!cropSession.get().picture && takeLostWorkNote("crop")) {
+      cropSession.set((s) => ({ ...s, error: LOST_WORK_MESSAGE }));
+    }
   }, []);
+  const hasWork = !!picture;
+  useEffect(() => {
+    noteHasWork("crop", hasWork);
+  }, [hasWork]);
 
   const present = history?.present ?? null;
   const edit = draft ?? present?.edit ?? null;
@@ -130,33 +147,21 @@ export default function CropTool() {
   async function openFile(files: File[]) {
     const file = files[0];
     if (!file) return;
-    setError(null);
+    clearCropSession();
     setOpening(true);
-    closeResult();
-    picture?.preview.close();
-    setPicture(null);
-    setHistory(null);
-    sessionRef.current?.dispose();
-    const session = new CropSession();
-    sessionRef.current = session;
     try {
-      const opened = await session.open(file);
+      const opened = await cropWorker().open(file);
+      markLoaded(file);
       setPicture({ file, preview: opened.preview, width: opened.width, height: opened.height, hasAlpha: opened.hasAlpha });
       setHistory({ past: [], present: { edit: initialEdit(opened.width, opened.height), aspect: "free", custom: null }, future: [] });
       setCustomText({ w: String(opened.width), h: String(opened.height) });
       setPhase("edit");
     } catch (err) {
+      clearCropSession();
       setError(ERROR_TEXT[err instanceof CropFailure ? err.code : "broken"]);
-      session.dispose();
-      sessionRef.current = null;
     } finally {
       setOpening(false);
     }
-  }
-
-  function closeResult() {
-    if (result) URL.revokeObjectURL(result.url);
-    setResult(null);
   }
 
   // ---------- Toolbar actions ----------
@@ -260,10 +265,18 @@ export default function CropTool() {
     crop && present?.aspect === "custom" && present.custom ? present.custom : crop ? { w: crop.w, h: crop.h } : null;
 
   async function apply() {
-    if (!edit || !crop || !out || !sessionRef.current) return;
+    if (!edit || !crop || !out || !picture) return;
     setPhase("rendering");
+    setError(null);
     try {
-      const r = await sessionRef.current.render({
+      // The worker should still hold the full-size picture; if it doesn't
+      // (it was ever restarted), load it again first rather than hang.
+      if (!isLoaded(picture.file)) {
+        const reopened = await cropWorker().open(picture.file);
+        reopened.preview.close();
+        markLoaded(picture.file);
+      }
+      const r = await cropWorker().render({
         transform: edit.transform,
         rect: crop,
         outWidth: out.w,
@@ -271,8 +284,8 @@ export default function CropTool() {
         format,
         stripMetadata: strip,
       });
-      closeResult();
-      setResult({ blob: r.blob, url: URL.createObjectURL(r.blob), ext: r.ext, width: r.width, height: r.height, notes: r.notes });
+      clearCropResult();
+      setResult({ blob: r.blob, url: cropLinks.make(r.blob), ext: r.ext, width: r.width, height: r.height, notes: r.notes });
       setPhase("preview");
     } catch (err) {
       setError(ERROR_TEXT[err instanceof CropFailure ? err.code : "broken"]);
@@ -392,17 +405,11 @@ export default function CropTool() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              sessionRef.current?.dispose();
-              sessionRef.current = null;
-              picture.preview.close();
-              setPicture(null);
-              setHistory(null);
-              closeResult();
-            }}
+            onClick={clearCropSession}
+            title="Forget this picture and your edits"
             className="rounded-lg px-2.5 py-1.5 text-sm text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900"
           >
-            Choose another
+            Start over
           </button>
         </div>
 

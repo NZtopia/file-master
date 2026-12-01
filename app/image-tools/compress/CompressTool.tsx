@@ -1,19 +1,30 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import Dropzone from "@/components/Dropzone";
 import { CloseIcon, FileIcon } from "@/components/icons";
 import { MB, formatBytes } from "@/lib/format";
 import { CompressPool } from "@/lib/image/compressPool";
+import {
+  compressRuntime as rt,
+  compressSession,
+  type CompressItem as Item,
+  type CompressResult as Result,
+} from "@/lib/image/compressSession";
 import type {
   CompressErrorCode,
   CompressNote,
   CompressSettings,
-  CompressSuccess,
   OutputFormat,
 } from "@/lib/image/compressTypes";
-import { estimateSize, updateModel, type SizeModel } from "@/lib/image/estimate";
+import { estimateSize, updateModel } from "@/lib/image/estimate";
 import { takeHandOff } from "@/lib/image/handoff";
+import {
+  LOST_WORK_MESSAGE,
+  noteHasWork,
+  takeLostWorkNote,
+  useStoreField,
+} from "@/lib/image/sessionStore";
 import { downloadBlob, makeZip, outputName } from "@/lib/image/zip";
 import Spinner from "../_components/Spinner";
 import CompareViewer, { type ViewerItem } from "./CompareViewer";
@@ -25,7 +36,7 @@ import AnimatedBytes from "./AnimatedBytes";
 // look noticeably blocky, so we don't go lower.
 const QUALITY_MIN = 40;
 const QUALITY_MAX = 100;
-const QUALITY_DEFAULT = (QUALITY_MIN + QUALITY_MAX) / 2; // the middle: 70%
+// Starts in the middle (70%): see DEFAULT_COMPRESS_SETTINGS in lib/image/compressSession.ts.
 
 const FORMATS: { id: OutputFormat; label: string }[] = [
   { id: "original", label: "Keep the same type" },
@@ -33,14 +44,6 @@ const FORMATS: { id: OutputFormat; label: string }[] = [
   { id: "webp", label: "WebP: smallest, works in modern apps" },
   { id: "png", label: "PNG: keeps every detail, bigger files" },
 ];
-
-const DEFAULT_SETTINGS: CompressSettings = {
-  quality: QUALITY_DEFAULT / 100,
-  maxWidth: null,
-  maxHeight: null,
-  format: "original",
-  stripMetadata: true,
-};
 
 const MAX_FILE_BYTES = 100 * MB;
 const MAX_SIDE = 20_000;
@@ -83,20 +86,7 @@ function noteText(note: CompressNote, ext: string): string {
 }
 
 // ---------- Items ----------
-
-type Result = CompressSuccess & { url: string; previewUrl?: string };
-
-type Item = {
-  id: string;
-  file: File;
-  /** "working" also covers waiting in the queue. */
-  status: "working" | "done" | "error";
-  originalUrl: string | null;
-  result?: Result;
-  error?: CompressErrorCode;
-  /** What we've learned about this picture's sizes, for instant estimates. */
-  model?: SizeModel;
-};
+// Item and Result live in lib/image/compressSession.ts.
 
 /** The size to show for a picture right now: exact, estimated ("~"), or unknown (null). */
 type Display = { size: number; kept: boolean; approx: boolean };
@@ -129,32 +119,28 @@ function parseSide(value: string): number | null {
 }
 
 export default function CompressTool() {
-  const [items, setItems] = useState<Item[]>([]);
-  const [settings, setSettings] = useState<CompressSettings>(DEFAULT_SETTINGS);
-  const [widthText, setWidthText] = useState("");
-  const [heightText, setHeightText] = useState("");
+  // The pictures and settings live in the session store, and the workers
+  // and picture links in `rt` (compressRuntime), so they survive leaving
+  // the page. There's deliberately no clean-up on leaving: Next.js only
+  // hides this page. Memory is freed when pictures are removed or cleared.
+  const [items, setItems] = useStoreField(compressSession, "items");
+  const [settings, setSettings] = useStoreField(compressSession, "settings");
+  const [widthText, setWidthText] = useStoreField(compressSession, "widthText");
+  const [heightText, setHeightText] = useStoreField(compressSession, "heightText");
+  const [notice, setNotice] = useStoreField(compressSession, "notice");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [zipping, setZipping] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
-  const poolRef = useRef<CompressPool | null>(null);
-  const filesRef = useRef(new Map<string, File>());
-  /** Latest job per picture, so late answers from old settings are ignored. */
-  const tokenRef = useRef(new Map<string, number>());
-  const urlsRef = useRef(new Map<string, string[]>());
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const tokenCounter = useRef(0);
-
-  // Free memory and stop workers when leaving the page.
+  // After a refresh the pictures are gone: say so (once).
   useEffect(() => {
-    const urls = urlsRef.current;
-    return () => {
-      poolRef.current?.destroy();
-      poolRef.current = null;
-      for (const list of urls.values()) list.forEach((u) => URL.revokeObjectURL(u));
-      urls.clear();
-    };
+    if (compressSession.get().items.length === 0 && takeLostWorkNote("compress")) {
+      compressSession.set((s) => ({ ...s, notice: LOST_WORK_MESSAGE }));
+    }
   }, []);
+  const hasWork = items.length > 0;
+  useEffect(() => {
+    noteHasWork("compress", hasWork);
+  }, [hasWork]);
 
   // Picture sent over from another tool ("Compress this" after cropping).
   // Picked up just after the page settles, so it's only added once.
@@ -168,24 +154,24 @@ export default function CompressTool() {
   }, []);
 
   function setUrls(id: string, key: "original" | "result", next: string[]) {
-    const all = urlsRef.current.get(`${id}:${key}`);
+    const all = rt.urls.get(`${id}:${key}`);
     all?.forEach((u) => URL.revokeObjectURL(u));
-    urlsRef.current.set(`${id}:${key}`, next);
+    rt.urls.set(`${id}:${key}`, next);
   }
 
   function process(ids: string[], s: CompressSettings) {
-    poolRef.current ??= new CompressPool();
-    const pool = poolRef.current;
+    rt.pool ??= new CompressPool();
+    const pool = rt.pool;
 
     for (const id of ids) {
-      const file = filesRef.current.get(id);
+      const file = rt.files.get(id);
       if (!file) continue;
-      const token = ++tokenCounter.current;
-      tokenRef.current.set(id, token);
+      const token = ++rt.tokenCounter;
+      rt.tokens.set(id, token);
 
       pool.run(file, s).then((res) => {
         // Ignore answers for removed pictures or old settings.
-        if (!res || tokenRef.current.get(id) !== token) return;
+        if (!res || rt.tokens.get(id) !== token) return;
 
         if (!res.ok) {
           setItems((prev) =>
@@ -228,7 +214,7 @@ export default function CompressTool() {
 
     const added: Item[] = files.map((file) => {
       const id = newId();
-      filesRef.current.set(id, file);
+      rt.files.set(id, file);
       // Most browsers can't show HEIC, so wait for the converted preview.
       const originalUrl = isHeicName(file.name) ? null : URL.createObjectURL(file);
       if (originalUrl) setUrls(id, "original", [originalUrl]);
@@ -253,17 +239,17 @@ export default function CompressTool() {
     );
     // Stop work for the old settings: forget its answers and stop the
     // workers, so the newest slider position starts as soon as possible.
-    tokenRef.current.clear();
-    poolRef.current?.cancelAll();
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      process([...filesRef.current.keys()], next);
+    rt.tokens.clear();
+    rt.pool?.cancelAll();
+    if (rt.timer) clearTimeout(rt.timer);
+    rt.timer = setTimeout(() => {
+      process([...rt.files.keys()], next);
     }, 350);
   }
 
   function removeItem(id: string) {
-    filesRef.current.delete(id);
-    tokenRef.current.delete(id);
+    rt.files.delete(id);
+    rt.tokens.delete(id);
     setUrls(id, "original", []);
     setUrls(id, "result", []);
     if (selectedId === id) setSelectedId(null);
@@ -271,8 +257,8 @@ export default function CompressTool() {
   }
 
   function clearAll() {
-    for (const id of [...filesRef.current.keys()]) removeItem(id);
-    poolRef.current?.cancelQueued();
+    for (const id of [...rt.files.keys()]) removeItem(id);
+    rt.pool?.cancelQueued();
     setSelectedId(null);
   }
 
