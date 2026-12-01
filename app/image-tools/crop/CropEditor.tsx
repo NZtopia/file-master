@@ -72,6 +72,48 @@ function fitView(size: { w: number; h: number }, bw: number, bh: number, quarter
   return { s, x: (size.w - bw * s) / 2, y: (size.h - bh * s) / 2, quarter };
 }
 
+/** Most we zoom in: 800% (8 screen pixels per picture pixel). */
+const MAX_ZOOM = 8;
+/** Each zoom button press / +/− key. */
+const BUTTON_STEP = 1.25;
+
+const maxZoom = (fitted: View) => Math.max(MAX_ZOOM, fitted.s);
+
+/**
+ * The zoom rules, applied to every zoom and pan:
+ * - never smaller than "fit", never bigger than 800%;
+ * - on an axis where the picture is bigger than the canvas, it always
+ *   covers it (no grey gap); where it's smaller, it stays centred.
+ * Returns null when that's just the fitted view.
+ */
+function clampView(v: View, fitted: View, size: { w: number; h: number }, bw: number, bh: number): View | null {
+  const s = Math.min(maxZoom(fitted), Math.max(fitted.s, v.s));
+  if (s <= fitted.s * 1.001) return null;
+  const dw = bw * s;
+  const dh = bh * s;
+  const x = dw <= size.w ? (size.w - dw) / 2 : Math.min(0, Math.max(size.w - dw, v.x));
+  const y = dh <= size.h ? (size.h - dh) / 2 : Math.min(0, Math.max(size.h - dh, v.y));
+  return { s, x, y, quarter: v.quarter };
+}
+
+/** Pans just enough that the crop box is fully on screen (when it can be). */
+function keepInView(v: View, r: Rect, size: { w: number; h: number }): View {
+  let { x, y } = v;
+  const sx = x + r.x * v.s;
+  const ex = sx + r.w * v.s;
+  const sy = y + r.y * v.s;
+  const ey = sy + r.h * v.s;
+  if (r.w * v.s <= size.w) {
+    if (sx < 0) x -= sx;
+    else if (ex > size.w) x -= ex - size.w;
+  }
+  if (r.h * v.s <= size.h) {
+    if (sy < 0) y -= sy;
+    else if (ey > size.h) y -= ey - size.h;
+  }
+  return { ...v, x, y };
+}
+
 /**
  * The crop canvas: picture, dimmed surroundings, crop box with handles,
  * thirds grid and live size while adjusting. Mouse, touch and keyboard.
@@ -100,7 +142,11 @@ export default function CropEditor({
   const ready = size.w > 0 && size.h > 0;
   const fitted = ready ? fitView(size, bw, bh, t.quarter) : { s: 1, x: 0, y: 0, quarter: t.quarter };
   // A zoom made before a quarter turn no longer makes sense: go back to fit.
-  const view = customView && customView.quarter === t.quarter ? customView : fitted;
+  // Re-clamped on every render, so resizing the window can't leave gaps either.
+  const view =
+    customView && customView.quarter === t.quarter
+      ? (clampView(customView, fitted, size, bw, bh) ?? fitted)
+      : fitted;
 
   const live = useRef({ state, view, fitted, bw, bh, aspect, size });
   useLayoutEffect(() => {
@@ -125,21 +171,32 @@ export default function CropEditor({
   }, []);
 
   // ---------- Zoom ----------
+  /**
+   * Zooms by `factor` keeping the screen point (cx, cy) still, then pans
+   * just enough to keep the crop box in view, then applies the limits.
+   */
   function zoomAround(factor: number, cx: number, cy: number) {
-    const { view, fitted } = live.current;
-    const min = fitted.s * 0.5;
-    const max = Math.max(fitted.s * 24, 8);
-    const s = Math.min(max, Math.max(min, view.s * factor));
-    if (Math.abs(s - fitted.s) / fitted.s < 0.02) {
-      setCustomView(null);
-      return;
-    }
-    setCustomView({ s, x: cx - (cx - view.x) * (s / view.s), y: cy - (cy - view.y) * (s / view.s), quarter: view.quarter });
+    const { view, fitted, size, bw, bh, state } = live.current;
+    const s = Math.min(maxZoom(fitted), Math.max(fitted.s, view.s * factor));
+    const zoomed = {
+      s,
+      x: cx - (cx - view.x) * (s / view.s),
+      y: cy - (cy - view.y) * (s / view.s),
+      quarter: view.quarter,
+    };
+    setCustomView(clampView(keepInView(zoomed, state.rect, size), fitted, size, bw, bh));
+  }
+
+  /** Buttons and keys zoom around the middle of the crop box. */
+  function zoomStep(factor: number) {
+    const { view, state } = live.current;
+    const r = state.rect;
+    zoomAround(factor, view.x + (r.x + r.w / 2) * view.s, view.y + (r.y + r.h / 2) * view.s);
   }
 
   useImperativeHandle(ref, () => ({
-    zoomIn: () => zoomAround(1.4, live.current.size.w / 2, live.current.size.h / 2),
-    zoomOut: () => zoomAround(1 / 1.4, live.current.size.w / 2, live.current.size.h / 2),
+    zoomIn: () => zoomStep(BUTTON_STEP),
+    zoomOut: () => zoomStep(1 / BUTTON_STEP),
     fit: () => setCustomView(null),
   }));
 
@@ -149,9 +206,22 @@ export default function CropEditor({
   }, [ready, view.s]);
 
   const onWheel = useEffectEvent((e: WheelEvent) => {
-    e.preventDefault();
     const r = canvasRef.current!.getBoundingClientRect();
-    zoomAround(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    const p = { x: e.clientX - r.left, y: e.clientY - r.top };
+    const { view, fitted, bw, bh, state } = live.current;
+    // Trackpad pinches arrive as wheel events with Ctrl held.
+    const pinchOrCtrl = e.ctrlKey || e.metaKey;
+    const b = { x: (p.x - view.x) / view.s, y: (p.y - view.y) / view.s };
+    const overPicture = pointOnPicture(b.x, b.y, bw, bh, state.transform.angle);
+    const atFit = view.s <= fitted.s * 1.001;
+    // Otherwise let the page scroll as normal (e.g. to reach the options below),
+    // including scrolling down over the picture when it can't zoom out further.
+    if (!pinchOrCtrl && (!overPicture || (atFit && e.deltaY > 0))) return;
+    e.preventDefault();
+    const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    const raw = Math.exp(-e.deltaY * lines * (e.ctrlKey ? 0.01 : 0.002));
+    // Small, smooth steps: never more than 25% per wheel tick.
+    zoomAround(Math.min(1.25, Math.max(0.8, raw)), p.x, p.y);
   });
   useEffect(() => {
     const el = canvasRef.current;
@@ -402,20 +472,23 @@ export default function CropEditor({
     const b = toBase(p);
 
     if (g.kind === "pan") {
-      setCustomView({ ...g.start, x: g.start.x + p.x - g.from.x, y: g.start.y + p.y - g.from.y });
+      const { fitted, size } = live.current;
+      const moved = { ...g.start, x: g.start.x + p.x - g.from.x, y: g.start.y + p.y - g.from.y };
+      setCustomView(clampView(moved, fitted, size, bw, bh));
     } else if (g.kind === "pinch") {
       const [a, c] = [...pointers.current.values()];
       if (!a || !c) return;
       const dist = Math.hypot(a.x - c.x, a.y - c.y);
       const mid = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 };
-      const { fitted } = live.current;
-      const s = Math.min(Math.max(fitted.s * 24, 8), Math.max(fitted.s * 0.5, g.start.s * (dist / g.dist)));
-      setCustomView({
+      const { fitted, size } = live.current;
+      const s = Math.min(maxZoom(fitted), Math.max(fitted.s, g.start.s * (dist / g.dist)));
+      const zoomed = {
         s,
         x: mid.x - (g.mid.x - g.start.x) * (s / g.start.s),
         y: mid.y - (g.mid.y - g.start.y) * (s / g.start.s),
         quarter: g.start.quarter,
-      });
+      };
+      setCustomView(clampView(keepInView(zoomed, state.rect, size), fitted, size, bw, bh));
     } else if (g.kind === "move") {
       emit(moveBy(g.start, b.x - g.from.x, b.y - g.from.y, bw, bh, angle));
     } else if (g.kind === "resize") {
@@ -480,9 +553,9 @@ export default function CropEditor({
         onCancelCrop();
       }
     } else if (e.key === "+" || e.key === "=") {
-      zoomAround(1.4, size.w / 2, size.h / 2);
+      zoomStep(BUTTON_STEP);
     } else if (e.key === "-" || e.key === "_") {
-      zoomAround(1 / 1.4, size.w / 2, size.h / 2);
+      zoomStep(1 / BUTTON_STEP);
     } else if (e.key === "0") {
       setCustomView(null);
     }
@@ -496,6 +569,9 @@ export default function CropEditor({
         role="img"
         aria-label={`Crop area: ${Math.round(state.rect.w)} by ${Math.round(state.rect.h)} pixels`}
         aria-describedby={helpId}
+        // Current zoom/position and crop box, for automated checks.
+        data-view={`${view.s},${view.x},${view.y},${bw},${bh}`}
+        data-crop={`${state.rect.x},${state.rect.y},${state.rect.w},${state.rect.h}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={finish}
