@@ -1,4 +1,4 @@
-export type ToolIcon = "convert" | "annotate" | "image" | "combine" | "library";
+export type ToolIcon = "convert" | "annotate" | "image" | "combine";
 
 export type Tool = {
   slug: string;
@@ -55,16 +55,6 @@ export const tools: Tool[] = [
       "Gather notes, instructions and documents into one tidy PDF or one text file you can hand to an AI.",
     tagline: "Merge several files into one PDF or one text file.",
     inNav: true,
-  },
-  {
-    slug: "library",
-    name: "Library",
-    href: "/library",
-    icon: "library",
-    description:
-      "Sign in and every file you process is kept privately, ready to download again whenever you need it.",
-    tagline: "Every file you have processed, kept privately in one place.",
-    inNav: false,
   },
 ];
 

@@ -11,11 +11,11 @@
  */
 import { PDFDocument } from "pdf-lib";
 import { safeFileName } from "../file-name";
+import { formatLimit, MAX_UPLOAD_BYTES } from "../format";
 
-const MB = 1024 * 1024;
 export const MAX_MERGE_FILES = 50;
-/** Combined input size. Merging holds every file in memory at once. */
-export const MAX_MERGE_BYTES = 400 * MB;
+/** Combined input size (1 GB). Merging holds every file in memory at once. */
+export const MAX_MERGE_BYTES = MAX_UPLOAD_BYTES;
 
 export type PdfErrorCode =
   | "NO_FILES"
@@ -48,7 +48,7 @@ export const pdfMessages = {
   noFiles: "Add at least two PDFs to combine.",
   tooManyFiles: (max: number) => `You can combine up to ${max} files at once.`,
   tooLarge: (maxBytes: number) =>
-    `These files add up to more than ${Math.round(maxBytes / MB)} MB. Remove some and try again.`,
+    `These files add up to more than ${formatLimit(maxBytes)}. Remove some and try again.`,
   encrypted: "This PDF is password-protected, so it can't be combined.",
   noPages: "This PDF has no pages.",
   unreadable: "This PDF couldn't be read. It may be damaged.",

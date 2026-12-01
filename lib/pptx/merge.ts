@@ -19,13 +19,13 @@
  */
 import { unzipSync, zipSync, type Zippable } from "fflate";
 import { safeFileName } from "../file-name";
+import { formatLimit, GB, MAX_UPLOAD_BYTES } from "../format";
 
-const MB = 1024 * 1024;
 export const MAX_MERGE_FILES = 50;
-/** Combined input size. Merging holds every file in memory at once. */
-export const MAX_MERGE_BYTES = 400 * MB;
+/** Combined input size (1 GB). Merging holds every file in memory at once. */
+export const MAX_MERGE_BYTES = MAX_UPLOAD_BYTES;
 /** Combined unpacked size, so a tiny "zip bomb" can't exhaust memory. */
-export const MAX_UNPACKED_BYTES = 1024 * MB;
+export const MAX_UNPACKED_BYTES = 2 * GB;
 const MAX_ENTRIES = 20_000;
 
 export type PptxErrorCode =
@@ -69,7 +69,7 @@ export const pptxMessages = {
   noFiles: "Add at least two presentations to combine.",
   tooManyFiles: (max: number) => `You can combine up to ${max} files at once.`,
   tooLarge: (maxBytes: number) =>
-    `These files add up to more than ${Math.round(maxBytes / MB)} MB. Remove some and try again.`,
+    `These files add up to more than ${formatLimit(maxBytes)}. Remove some and try again.`,
   tooLargeUnpacked: "These presentations are too big to combine once unpacked. Remove some and try again.",
   encrypted: "This presentation is password-protected, so it can't be combined.",
   macros: "This presentation contains macros, so it can't be combined.",

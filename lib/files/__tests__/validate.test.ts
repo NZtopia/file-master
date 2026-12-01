@@ -99,16 +99,16 @@ describe("filename checks", () => {
 });
 
 describe("size limits", () => {
-  it("over 200 MB -> TOO_LARGE (checked before reading)", async () => {
+  it("over 1 GB -> TOO_LARGE (checked before reading)", async () => {
     const big = fileWithSize(png(), "huge.png", MAX_FILE_BYTES + 1);
     expect(await validateFile(big, everything)).toEqual({
       ok: false,
       code: "TOO_LARGE",
-      message: "This file is over the 200 MB limit.",
+      message: "This file is over the 1 GB limit.",
     });
   });
 
-  it("exactly 200 MB is within the limit", async () => {
+  it("exactly 1 GB is within the limit", async () => {
     const edge = fileWithSize(png(), "edge.png", MAX_FILE_BYTES);
     expect(await validateFile(edge, everything)).toMatchObject({ ok: true });
   });

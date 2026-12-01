@@ -1,4 +1,6 @@
+import { isDesktop } from "@/lib/desktop";
 import { createFilePolicy, type FilePolicy } from "@/lib/files";
+import { GB } from "@/lib/format";
 import * as pdf from "@/lib/pdf/merge";
 import * as pptx from "@/lib/pptx/merge";
 
@@ -17,6 +19,7 @@ export interface CombineKind {
   mime: string;
   policy: FilePolicy;
   maxFiles: number;
+  /** Combined size of all files (each is also limited to 1 GB by `policy`). */
   maxBytes: number;
   messages: {
     needTwo: string;
@@ -44,7 +47,9 @@ export const PDF_KIND: CombineKind = {
   mime: "application/pdf",
   policy: createFilePolicy(["pdf"]),
   maxFiles: pdf.MAX_MERGE_FILES,
-  maxBytes: pdf.MAX_MERGE_BYTES,
+  // The desktop app merges in Rust (src-tauri/src/combine/pdf.rs), which
+  // holds the documents in memory: 2 GB there, 1 GB in the browser.
+  maxBytes: isDesktop ? 2 * GB : pdf.MAX_MERGE_BYTES,
   messages: {
     needTwo: pdf.pdfMessages.noFiles,
     unreadable: pdf.pdfMessages.unreadable,
@@ -72,7 +77,9 @@ export const PPTX_KIND: CombineKind = {
   mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   policy: createFilePolicy(["pptx"]),
   maxFiles: pptx.MAX_MERGE_FILES,
-  maxBytes: pptx.MAX_MERGE_BYTES,
+  // The desktop app streams presentations from disk (src-tauri/src/combine/pptx.rs),
+  // so only each file's 1 GB limit applies there.
+  maxBytes: isDesktop ? Number.POSITIVE_INFINITY : pptx.MAX_MERGE_BYTES,
   messages: {
     needTwo: pptx.pptxMessages.noFiles,
     unreadable: pptx.pptxMessages.unreadable,

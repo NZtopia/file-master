@@ -1,3 +1,4 @@
+import { formatLimit } from "../format";
 import type { FileCategory, FileTypeId } from "./fileTypes";
 import type { UnsupportedReason } from "./signatures";
 
@@ -43,12 +44,6 @@ export type ValidationResult =
 
 export function fail(code: ErrorCode, message: string): FileFailure {
   return { ok: false, code, message };
-}
-
-function formatLimit(bytes: number): string {
-  const mb = bytes / (1024 * 1024);
-  if (mb >= 1) return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 /**

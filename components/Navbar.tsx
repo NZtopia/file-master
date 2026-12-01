@@ -62,12 +62,6 @@ export default function Navbar() {
         </ul>
 
         <div className="flex items-center gap-2">
-          <Link
-            href="/library"
-            className="hidden rounded-full bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-700 md:inline-block"
-          >
-            Library
-          </Link>
           <button
             type="button"
             onClick={() => setOpen(!open)}
@@ -108,13 +102,6 @@ export default function Navbar() {
             </li>
           ))}
         </ul>
-        <Link
-          href="/library"
-          onClick={() => setOpen(false)}
-          className="mt-3 block rounded-full bg-zinc-900 px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-zinc-700"
-        >
-          Library
-        </Link>
       </div>
     </header>
   );

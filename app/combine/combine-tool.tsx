@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import Dropzone from "@/components/Dropzone";
 import { FileIcon } from "@/components/icons";
+import { fileIds, invoke, isDesktop, isDesktopFailure } from "@/lib/desktop";
 import { filenameForDisplay } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import type { CombineKind } from "./kinds";
@@ -13,9 +14,24 @@ type Item = {
   /** Pages or slides; null while still being read. */
   count: number | null;
   error: string | null;
+  /** Desktop app: the file's id in Rust, which works on it from disk. */
+  diskId?: number;
 };
 
-type Result = { url: string; count: number; size: number; warnings: string[] };
+type Result = {
+  /** Website: the merged file, ready to download. */
+  url?: string;
+  /** Desktop app: where the merged file was saved. */
+  saved?: { path: string; name: string };
+  count: number;
+  size: number;
+  warnings: string[];
+};
+
+/** What src-tauri's combine_merge returns (null if the user cancelled the Save dialog). */
+type SavedFile = { path: string; name: string; count: number; size: number; warnings: string[] };
+
+const NOT_ON_DISK = "This file couldn't be opened from disk. Remove it and add it again.";
 
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 
@@ -69,6 +85,11 @@ export default function CombineTool({ kind }: { kind: CombineKind }) {
     setItems((prev) => [...prev, ...added]);
     listChanged();
 
+    if (isDesktop) {
+      void inspectOnDisk(added);
+      return;
+    }
+
     // Read each page / slide count in the background; this also catches
     // password-protected and damaged files before the user hits Combine.
     for (const item of added) {
@@ -78,6 +99,29 @@ export default function CombineTool({ kind }: { kind: CombineKind }) {
         .then((r) => updateItem(item.id, r.ok ? { count: r.count } : { count: 0, error: r.message }))
         .catch(() => updateItem(item.id, { count: 0, error: kind.messages.unreadable }));
     }
+  }
+
+  /** Desktop app: Rust reads each file from disk; only its path is shared. */
+  async function inspectOnDisk(added: Item[]) {
+    let ids: (number | null)[];
+    try {
+      ids = await fileIds(added.map((it) => it.file));
+    } catch {
+      ids = added.map(() => null);
+    }
+    added.forEach((item, i) => {
+      const diskId = ids[i];
+      if (diskId == null) {
+        updateItem(item.id, { count: 0, error: NOT_ON_DISK });
+        return;
+      }
+      updateItem(item.id, { diskId });
+      invoke<number>("combine_inspect", { kind: kind.id, file: diskId })
+        .then((count) => updateItem(item.id, { count }))
+        .catch((err) =>
+          updateItem(item.id, { count: 0, error: isDesktopFailure(err) ? err.message : kind.messages.unreadable }),
+        );
+    });
   }
 
   function updateItem(id: number, patch: Partial<Item>) {
@@ -155,6 +199,10 @@ export default function CombineTool({ kind }: { kind: CombineKind }) {
     setWorking(true);
     setMergeError(null);
     setMerged(null);
+    if (isDesktop) {
+      await combineOnDisk(snapshot);
+      return;
+    }
     try {
       const buffers = await Promise.all(
         snapshot.map(async (it) => new Uint8Array(await it.file.arrayBuffer())),
@@ -169,6 +217,29 @@ export default function CombineTool({ kind }: { kind: CombineKind }) {
       setMerged({ url, count: r.count, size: r.bytes.byteLength, warnings: r.warnings });
     } catch {
       setMergeError(kind.messages.mergeFailed);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  /** Desktop app: Rust asks where to save, then merges from disk straight into that file. */
+  async function combineOnDisk(snapshot: Item[]) {
+    try {
+      const saved = await invoke<SavedFile | null>("combine_merge", {
+        kind: kind.id,
+        ids: snapshot.map((it) => it.diskId),
+        name: fileName,
+      });
+      if (saved) {
+        setMerged({ saved: { path: saved.path, name: saved.name }, count: saved.count, size: saved.size, warnings: saved.warnings });
+      }
+    } catch (err) {
+      if (!isDesktopFailure(err)) {
+        setMergeError(kind.messages.mergeFailed);
+        return;
+      }
+      const who = err.index !== undefined && snapshot[err.index] ? `“${filenameForDisplay(snapshot[err.index].file.name)}” ` : "";
+      setMergeError(`${who}${err.message}`);
     } finally {
       setWorking(false);
     }
@@ -293,7 +364,7 @@ export default function CombineTool({ kind }: { kind: CombineKind }) {
               disabled={!canCombine}
               className="rounded-full bg-zinc-900 px-6 py-3 text-sm font-semibold text-white transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-300"
             >
-              {working ? "Combining…" : `Combine ${kind.plural}`}
+              {working ? "Combining…" : isDesktop ? `Combine and save…` : `Combine ${kind.plural}`}
             </button>
           </div>
 
@@ -308,18 +379,30 @@ export default function CombineTool({ kind }: { kind: CombineKind }) {
         <section className="rounded-2xl border border-accent/30 bg-accent-soft/40 p-5">
           <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="font-semibold text-zinc-900">Your {kind.singular} is ready</p>
+              <p className="font-semibold text-zinc-900">
+                {result.saved ? `Your ${kind.singular} is saved` : `Your ${kind.singular} is ready`}
+              </p>
               <p className="mt-0.5 text-sm text-zinc-600">
-                {fileName} · {plural(result.count, kind.unit)} · {formatBytes(result.size)}
+                {result.saved?.name ?? fileName} · {plural(result.count, kind.unit)} · {formatBytes(result.size)}
               </p>
             </div>
-            <a
-              href={result.url}
-              download={fileName}
-              className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong"
-            >
-              Download
-            </a>
+            {result.saved ? (
+              <button
+                type="button"
+                onClick={() => void invoke("show_in_folder", { path: result.saved!.path })}
+                className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong"
+              >
+                Show in folder
+              </button>
+            ) : (
+              <a
+                href={result.url}
+                download={fileName}
+                className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-strong"
+              >
+                Download
+              </a>
+            )}
           </div>
           {result.warnings.length > 0 && (
             <ul className="mt-4 space-y-1 border-t border-accent/20 pt-3 text-sm text-amber-900">

@@ -81,15 +81,6 @@ export function CombineIcon(props: IconProps) {
   );
 }
 
-export function LibraryIcon(props: IconProps) {
-  return (
-    <Base {...props}>
-      <path d="M3.5 8V6.5a2 2 0 0 1 2-2h3.6l2 2.5h7.4a2 2 0 0 1 2 2V8" />
-      <path d="M3.5 8h17l-1.3 9.6a2 2 0 0 1-2 1.9H6.8a2 2 0 0 1-2-1.9L3.5 8Z" />
-    </Base>
-  );
-}
-
 export function ArrowRightIcon(props: IconProps) {
   return (
     <Base {...props}>

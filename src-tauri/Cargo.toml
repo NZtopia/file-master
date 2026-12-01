@@ -1,0 +1,40 @@
+[package]
+name = "filemaster"
+version = "0.1.0"
+description = "FileMaster: convert, annotate, shrink and combine files on your computer."
+edition = "2021"
+publish = false
+
+[lib]
+name = "filemaster_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", default-features = false, features = [] }
+
+[dependencies]
+# Only what's used: the WebView2 runtime ("wry"), compressed embedded assets,
+# and modern Windows controls for native dialogs.
+tauri = { version = "2", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
+serde = { version = "1", features = ["derive"] }
+
+# Combine: PDF and PowerPoint merging, streamed from disk.
+lopdf = { version = "0.47", default-features = false }
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+regex-lite = "0.1"
+
+# Native "Save as" dialog.
+rfd = { version = "0.18", default-features = false }
+
+# Reading dropped files' paths from WebView2. Same versions Tauri itself
+# uses, so they add no second copy.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

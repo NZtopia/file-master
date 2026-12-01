@@ -1,7 +1,8 @@
+import { MAX_UPLOAD_BYTES } from "../format";
 import { getFileType, isFileTypeId, type FileTypeId } from "./fileTypes";
 
-/** Hard ceiling for any policy. A policy may lower it, never raise it. */
-export const MAX_FILE_BYTES = 200 * 1024 * 1024;
+/** Hard ceiling for any policy (1 GB). A policy may lower it, never raise it. */
+export const MAX_FILE_BYTES = MAX_UPLOAD_BYTES;
 
 export interface FilePolicy {
   /** The subset of the master allowlist this page accepts. */
@@ -12,7 +13,7 @@ export interface FilePolicy {
 }
 
 export interface FilePolicyOptions {
-  /** Per-file limit in bytes. Defaults to, and may not exceed, 200 MB. */
+  /** Per-file limit in bytes. Defaults to, and may not exceed, 1 GB. */
   maxBytes?: number;
 }
 

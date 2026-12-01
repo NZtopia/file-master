@@ -9,7 +9,7 @@ import {
   type ErrorCode,
   type FilePolicy,
 } from "@/lib/files";
-import { MB, formatBytes } from "@/lib/format";
+import { MAX_UPLOAD_BYTES, formatBytes, formatLimit } from "@/lib/format";
 import { UploadIcon } from "./icons";
 
 /** Preferred extension of every type on the master allowlist (lib/files). */
@@ -25,17 +25,8 @@ const ALIASES: Record<string, string> = {
   htm: "html",
 };
 
-const GB = 1024 * MB;
-
-/** Per-file size limit when a page sets neither `maxBytes` nor `policy`. */
-export const DEFAULT_MAX_BYTES = GB;
-
-/** A size limit for messages: "1 GB", "50 MB". */
-export function formatLimit(bytes: number): string {
-  return bytes >= GB && bytes % GB === 0
-    ? `${bytes / GB} GB`
-    : `${Math.round(bytes / MB)} MB`;
-}
+/** Per-file size limit (1 GB) when a page sets neither `maxBytes` nor `policy`. */
+export const DEFAULT_MAX_BYTES = MAX_UPLOAD_BYTES;
 
 export type RejectedFile = {
   file: File;

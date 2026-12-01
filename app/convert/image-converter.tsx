@@ -11,11 +11,10 @@ import {
 } from "react";
 import Dropzone, {
   DEFAULT_MAX_BYTES,
-  formatLimit,
   type RejectedFile,
 } from "@/components/Dropzone";
 import { CloseIcon, FileIcon } from "@/components/icons";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatLimit } from "@/lib/format";
 import { MAX_FILES, createBatch, type BatchItem, type FileProblem } from "./batch";
 import {
   DEFAULT_QUALITY,
