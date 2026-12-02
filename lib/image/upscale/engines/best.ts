@@ -3,9 +3,22 @@
  * on the graphics chip (WebGPU), or the processor (WebAssembly) if needed.
  * The model always makes things 4x bigger; for 2x we shrink its result.
  */
-import * as ort from "onnxruntime-web";
+import type * as Ort from "onnxruntime-web";
 import { BEST_MODEL, getFiles, ORT_WASM } from "../modelFiles";
 import type { TileModel } from "../tiling";
+
+// ONNX Runtime is loaded from the CDN instead of being bundled: the bundled
+// copy drags a 28 MB engine file into the build, and Cloudflare rejects any
+// file over 25 MB. Keep this version the same as onnxruntime-web in
+// package.json and the ORT_WASM link in modelFiles.ts.
+const ORT_DIST = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
+let ortPromise: Promise<typeof Ort> | null = null;
+function loadOrt(): Promise<typeof Ort> {
+  ortPromise ??= import(
+    /* webpackIgnore: true */ /* turbopackIgnore: true */ `${ORT_DIST}ort.min.mjs`
+  ) as Promise<typeof Ort>;
+  return ortPromise;
+}
 
 type GpuNavigator = { gpu?: { requestAdapter(): Promise<unknown> } };
 
@@ -23,16 +36,19 @@ export async function createBest(
   onDownload: (loaded: number, total: number) => void,
 ): Promise<TileModel & { backend: string }> {
   const [modelBuf, wasmBuf] = await getFiles([BEST_MODEL, ORT_WASM], onDownload);
+  const ort = await loadOrt();
 
   // Hand ONNX Runtime its engine ourselves (from the offline cache), so it
-  // never needs to fetch anything from the network.
+  // doesn't download the big file again. Its small loader script comes from
+  // the CDN.
+  ort.env.wasm.wasmPaths = ORT_DIST;
   ort.env.wasm.wasmBinary = wasmBuf;
   // Multi-threading needs special page headers we don't set; use one thread.
   ort.env.wasm.numThreads = self.crossOriginIsolated ? 0 : 1;
   ort.env.logLevel = "error";
 
   const model = new Uint8Array(modelBuf);
-  let session: ort.InferenceSession | null = null;
+  let session: Ort.InferenceSession | null = null;
   let backend = "wasm";
   if (await hasWebGpu()) {
     try {
