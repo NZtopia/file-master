@@ -101,8 +101,8 @@ export async function mergePdfs(
       for (const page of pages) out.addPage(page);
     }
 
-    out.setProducer("FileMaster");
-    out.setCreator("FileMaster");
+    out.setProducer("filekoi");
+    out.setCreator("filekoi");
     const bytes = await out.save();
     return { ok: true, bytes, pageCount: out.getPageCount() };
   } catch {

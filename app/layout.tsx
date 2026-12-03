@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "FileMaster — Every file, the right shape",
-    template: "%s · FileMaster",
+    default: "filekoi — Every file, the right shape",
+    template: "%s · filekoi",
   },
   description:
     "Convert, annotate, shrink and combine your files in one place.",

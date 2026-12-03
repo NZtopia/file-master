@@ -154,7 +154,7 @@ export function notesToMarkdown(s: NotesSummary): string {
   const lines: string[] = [
     `# Notes: ${inline(s.source.name)}`,
     "",
-    `Exported from FileMaster on ${date} · ${total} ${total === 1 ? "item" : "items"} · ${s.source.pages} ${s.source.pages === 1 ? "page" : "pages"}`,
+    `Exported from filekoi on ${date} · ${total} ${total === 1 ? "item" : "items"} · ${s.source.pages} ${s.source.pages === 1 ? "page" : "pages"}`,
   ];
 
   for (const g of s.groups) {

@@ -39,7 +39,7 @@ export default function Navbar() {
         >
           <LogoMark className="size-9 text-zinc-900" />
           <span className="text-lg font-semibold tracking-tight text-zinc-900">
-            File<span className="text-accent">Master</span>
+            file<span className="text-accent">koi</span>
           </span>
         </Link>
 

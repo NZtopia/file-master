@@ -51,7 +51,7 @@ describe("mergePdfs", () => {
       expect(await widths(result.bytes)).toEqual([600, 600, 600, 500, 500, 700]);
       // updateMetadata: false, or pdf-lib overwrites the producer on load.
       const merged = await PDFDocument.load(result.bytes, { updateMetadata: false });
-      expect(merged.getProducer()).toBe("FileMaster");
+      expect(merged.getProducer()).toBe("filekoi");
     }
   });
 
