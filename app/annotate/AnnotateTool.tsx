@@ -33,12 +33,19 @@ export default function AnnotateTool() {
   if (s.status === "ready" && s.doc) return <Editor />;
 
   return (
-    <div className="mx-auto max-w-3xl py-8 sm:py-12">
-      <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">Annotate</h1>
-      <p className="mt-3 text-lg text-zinc-500">
-        Highlight, underline, add notes, draw and type on PDFs and pictures, then download a marked-up copy. Your
-        file never leaves your device.
-      </p>
+    // Same width and spacing as the Convert page (max-w-2xl, px-4 / sm:px-6, py-16 / sm:py-20).
+    // The section around this (app/annotate/page.tsx) is wider and has its own small padding
+    // (max-w-7xl, px-2 / sm:px-4, py-4) because the editor needs it, so these values add up to
+    // Convert's: content up to 40rem (39rem from sm), sides 8px + 8px (16px + 8px from sm),
+    // and top/bottom 16px + 48px (16px + 64px from sm).
+    <div className="mx-auto max-w-[41rem] px-2 py-12 sm:max-w-[40rem] sm:py-16">
+      <div className="text-center">
+        <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">Annotate</h1>
+        <p className="mt-4 text-lg text-zinc-500">
+          Highlight, underline, add notes, draw and type on PDFs and pictures, then download a marked-up copy. Your
+          file never leaves your device.
+        </p>
+      </div>
       <div className="mt-10 space-y-4">
         {s.status !== "opening" && (
           <Dropzone policy={policy} multiple={false} onFiles={(files) => void openDocument(files[0])} />
@@ -53,7 +60,7 @@ export default function AnnotateTool() {
             {s.notice}
           </p>
         )}
-        <p className="text-xs text-zinc-500">
+        <p className="text-center text-xs text-zinc-500">
           Your work is saved in this browser as you go, so you can close the tab and come back later. Only your most
           recent file is kept.
         </p>

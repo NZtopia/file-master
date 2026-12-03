@@ -30,13 +30,15 @@ const imageTools: ImageTool[] = [
 export default function Page() {
   return (
     <section className="mx-auto max-w-5xl px-4 py-16 sm:px-6 sm:py-20">
-      <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">
-        Image tools
-      </h1>
-      <p className="mt-4 text-lg text-zinc-500">
-        What would you like to do with your pictures? Everything happens on
-        your device, so your photos are never uploaded.
-      </p>
+      <div className="mx-auto max-w-[39rem] text-center">
+        <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">
+          Image tools
+        </h1>
+        <p className="mt-4 text-lg text-zinc-500">
+          What would you like to do with your pictures? Everything happens on
+          your device, so your photos are never uploaded.
+        </p>
+      </div>
 
       {/* One column on phones, three side by side once there's room (never 2 + 1). */}
       <div className="mt-10 grid gap-4 md:grid-cols-3">

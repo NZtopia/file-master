@@ -13,12 +13,14 @@ export default function Page() {
       >
         ← Image tools
       </Link>
-      <h1 className="mt-4 text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">
-        Upscale a picture
-      </h1>
-      <p className="mt-3 text-lg text-zinc-500">
-        Make a small or blurry picture bigger and sharper. It never leaves your device.
-      </p>
+      <div className="mx-auto mt-4 max-w-[39rem] text-center">
+        <h1 className="text-4xl font-semibold tracking-[-0.03em] text-zinc-900 sm:text-5xl">
+          Upscale a picture
+        </h1>
+        <p className="mt-4 text-lg text-zinc-500">
+          Make a small or blurry picture bigger and sharper. It never leaves your device.
+        </p>
+      </div>
       <div className="mt-10">
         <UpscaleTool />
       </div>
