@@ -12,10 +12,6 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
   },
-  // Partial prerendering can't be used with static export; nothing relies
-  // on it (no "use cache" or similar), so the desktop build turns it off.
-  cacheComponents: !desktop,
-  partialPrefetching: !desktop,
   turbopack: {
     rules: {
       "*.css": {

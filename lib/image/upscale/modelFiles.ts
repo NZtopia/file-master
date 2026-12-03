@@ -15,7 +15,7 @@ export const QUICK_MODEL = (scale: UpscaleScale) => ({
 });
 
 export const BEST_MODEL = `${BASE}/real-esrgan/realesr-general-x4v3.onnx`;
-export const ORT_WASM = `${BASE}/onnxruntime/ort-wasm-simd-threaded.jsep.wasm`;
+export const ORT_WASM = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.jsep.wasm";
 
 export const FILES: Record<AiMethod, string[]> = {
   "ai-quick": [
