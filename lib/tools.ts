@@ -21,7 +21,7 @@ export const tools: Tool[] = [
     href: "/convert",
     icon: "convert",
     description:
-      "Change a file's format: PDF to slides, slides to PDF, HEIC photo to JPG, or pull the audio out of a video.",
+      "Change a file's format: PDFs to PowerPoint slides, iPhone HEIC photos to JPG, pictures to PNG or WebP, web pages to pictures, or MP4 videos to MP3.",
     tagline: "Change a file from one format to another.",
     badge: "Most used",
     inNav: true,

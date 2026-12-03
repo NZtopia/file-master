@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import CropTool from "./CropTool";
+import { CropGuide } from "../guides";
 
-export const metadata: Metadata = { title: "Crop & rotate images" };
+export const metadata: Metadata = {
+  title: "Crop & rotate images",
+  description:
+    "Crop, rotate, flip and straighten pictures, or make them an exact size. On your device.",
+};
 
 export default function Page() {
   return (
@@ -25,6 +30,7 @@ export default function Page() {
       <div className="mt-10">
         <CropTool />
       </div>
+      <CropGuide />
     </section>
   );
 }

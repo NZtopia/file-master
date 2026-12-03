@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import CompressTool from "./CompressTool";
+import { CompressGuide } from "../guides";
 
-export const metadata: Metadata = { title: "Compress images" };
+export const metadata: Metadata = {
+  title: "Compress images",
+  description:
+    "Make JPG, PNG, WebP and HEIC pictures smaller without them looking worse, and remove location info. On your device.",
+};
 
 export default function Page() {
   return (
@@ -25,6 +30,7 @@ export default function Page() {
       <div className="mt-10">
         <CompressTool />
       </div>
+      <CompressGuide />
     </section>
   );
 }

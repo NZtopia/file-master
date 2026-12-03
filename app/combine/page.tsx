@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Combine from "./combine";
+import CombineGuide from "./guide";
 
-export const metadata: Metadata = { title: "Combine" };
+export const metadata: Metadata = {
+  title: "Combine",
+  description:
+    "Combine several PDFs, or several PowerPoint presentations, into one file in the order you choose. On your device.",
+};
 
 export default function Page() {
   return (
@@ -19,6 +24,7 @@ export default function Page() {
       <div className="mt-10">
         <Combine />
       </div>
+      <CombineGuide />
     </section>
   );
 }

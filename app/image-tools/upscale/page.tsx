@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import UpscaleTool from "./UpscaleTool";
+import { UpscaleGuide } from "../guides";
 
-export const metadata: Metadata = { title: "Upscale images" };
+export const metadata: Metadata = {
+  title: "Upscale images",
+  description:
+    "Make a small or blurry picture 2× or 4× bigger and sharper, with optional AI. On your device.",
+};
 
 export default function Page() {
   return (
@@ -24,6 +29,7 @@ export default function Page() {
       <div className="mt-10">
         <UpscaleTool />
       </div>
+      <UpscaleGuide />
     </section>
   );
 }

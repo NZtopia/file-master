@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import { ShieldIcon } from "@/components/icons";
 import ImageConverter from "./image-converter";
+import ConvertGuide from "./guide";
 
-export const metadata: Metadata = { title: "Convert" };
+export const metadata: Metadata = {
+  title: "Convert",
+  description:
+    "Convert pictures (including iPhone HEIC photos) to PNG, JPEG or WebP, web pages to pictures, MP4 videos to MP3, and PDFs to PowerPoint, on your device.",
+};
 
 export default function Page() {
   return (
@@ -12,9 +17,9 @@ export default function Page() {
           Convert files
         </h1>
         <p className="mt-4 text-lg text-zinc-500">
-          Turn PNG, JPEG, WebP and AVIF images into PNG, JPEG, WebP or HTML,
-          HTML pages into images, and MP4 videos into MP3 audio, one at a
-          time or many at once.
+          Turn PNG, JPEG, WebP, AVIF and HEIC images into PNG, JPEG or WebP,
+          images into HTML pages and back, MP4 videos into MP3 audio, and PDFs
+          into PowerPoint slides, one at a time or many at once.
         </p>
       </div>
 
@@ -26,6 +31,7 @@ export default function Page() {
         <ShieldIcon className="size-4" />
         Converted on your device. Your files are never uploaded.
       </p>
+      <ConvertGuide />
     </section>
   );
 }

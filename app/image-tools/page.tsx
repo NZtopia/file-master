@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import ImageToolCard, { type ImageTool } from "./_components/ImageToolCard";
+import { ImageToolsGuide } from "./guides";
 
-export const metadata: Metadata = { title: "Image tools" };
+export const metadata: Metadata = {
+  title: "Image tools",
+  description:
+    "Compress, upscale, crop and rotate pictures on your device. Your photos are never uploaded.",
+};
 
 const imageTools: ImageTool[] = [
   {
@@ -46,6 +51,7 @@ export default function Page() {
           <ImageToolCard key={tool.href} tool={tool} />
         ))}
       </div>
+      <ImageToolsGuide />
     </section>
   );
 }
