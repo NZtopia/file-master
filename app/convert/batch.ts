@@ -1,6 +1,7 @@
 /**
  * A list of files being converted to one chosen format: images to another
- * image format or HTML, HTML pages to images, or MP4 videos to MP3. Files
+ * image format or HTML, HTML pages to images, MP4 videos to MP3, or PDFs to
+ * PowerPoint. Files
  * are converted one at a time:
  * each large image can need hundreds of MB while it converts, so doing
  * several at once could crash the tab.
@@ -10,6 +11,7 @@
  */
 
 import { convertToMp3 } from "./convert-audio";
+import { inspectPdf, pdfToPptx, type PdfInfo } from "./convert-pdf";
 import {
   HTML_TOO_LARGE,
   MAX_HTML_BYTES,
@@ -32,6 +34,7 @@ import {
   outputName,
   type OutputFormat,
 } from "./formats";
+import { warmUpHeic } from "./heic";
 import { NO_SOUND, inspectVideo, type VideoInfo } from "./mp4";
 
 export const MAX_FILES = 50;
@@ -55,7 +58,7 @@ export type ConvertedFile = {
   note: string | null;
 };
 
-export type FileInfo = ImageInfo | VideoInfo | HtmlInfo;
+export type FileInfo = ImageInfo | VideoInfo | HtmlInfo | PdfInfo;
 
 export type BatchItem = {
   id: number;
@@ -81,13 +84,20 @@ export type FileProblem = {
 };
 
 const UNREADABLE =
-  "Not a PNG, JPEG, WebP, AVIF, HTML or MP4 file we can read. It may be damaged, or a different kind of file with the same ending.";
+  "Not a PNG, JPEG, WebP, AVIF, HEIC, HTML, MP4 or PDF file we can read. It may be damaged, or a different kind of file with the same ending.";
 const UNEXPECTED = "Something went wrong converting this file. Please try again.";
 
-/** What kind of file this really is, judged by its contents. */
+/**
+ * What kind of file this really is, judged by its contents. Throws a
+ * ConversionError for a file of a known kind that can't be used (e.g. a
+ * password-protected PDF).
+ */
 async function inspectFile(file: File): Promise<FileInfo | null> {
   return (
-    (await inspectImage(file)) ?? (await inspectVideo(file)) ?? (await inspectHtml(file))
+    (await inspectImage(file)) ??
+    (await inspectVideo(file)) ??
+    (await inspectPdf(file)) ??
+    (await inspectHtml(file))
   );
 }
 
@@ -100,6 +110,8 @@ async function convertItem(
 ): Promise<{ blob: Blob; note: string | null }> {
   const plain = (blob: Blob) => ({ blob, note: null });
   if (target === "mp3") return plain(await convertToMp3(file, { signal, onProgress }));
+  if (target === "pptx") return pdfToPptx(file, { quality, signal, onProgress });
+  if (info.format === "pdf") throw new Error("A PDF can only become PowerPoint");
   // The checks below never fail, as unsuitable files are skipped instead of
   // queued (see canConvert), but TypeScript needs telling.
   if (info.format === "mp4") throw new Error("A video can only become MP3");
@@ -253,7 +265,7 @@ export function createBatch() {
 
     /**
      * Adds files in order. Files that aren't a readable PNG, JPEG, WebP, AVIF,
-     * HTML or MP4, images or pages that are too large, videos with no sound,
+     * HEIC, HTML, MP4 or PDF, images or pages that are too large, videos with no sound,
      * and files that go past MAX_FILES are left out; the
      * returned promise resolves with what was left out and why.
      */
@@ -272,8 +284,14 @@ export function createBatch() {
             });
             break;
           }
-          const info = await inspectFile(file).catch(() => null);
+          const info = await inspectFile(file).catch((err) =>
+            err instanceof ConversionError ? err : null,
+          );
           if (epoch !== startEpoch) break;
+          if (info instanceof ConversionError) {
+            problems.push({ name: file.name, message: info.message });
+            continue;
+          }
           if (!info) {
             problems.push({ name: file.name, message: UNREADABLE });
             continue;
@@ -283,6 +301,8 @@ export function createBatch() {
               problems.push({ name: file.name, message: NO_SOUND });
               continue;
             }
+          } else if (info.format === "pdf") {
+            // Checked when it was read (size, pages, password).
           } else if (info.format === "html") {
             if (file.size > MAX_HTML_BYTES) {
               problems.push({ name: file.name, message: HTML_TOO_LARGE });
@@ -296,6 +316,8 @@ export function createBatch() {
               continue;
             }
           }
+          // Start loading the HEIC decoder now, so converting doesn't wait for it.
+          if (info.format === "heic") warmUpHeic();
           const item = requeue({
             id: nextId++,
             file,

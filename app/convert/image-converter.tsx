@@ -30,6 +30,7 @@ import {
   isVideo,
   type OutputFormat,
 } from "./formats";
+import { PICTURE_SLIDES_NOTE } from "./convert-pdf";
 import { formatDuration } from "./mp4";
 import ProblemToast, { type Problem } from "./problem-toast";
 import { createZip, uniqueNames, zipFits } from "./zip";
@@ -39,12 +40,15 @@ const MAX_LABEL = formatLimit(DEFAULT_MAX_BYTES);
 function rejectionMessage({ file, reason }: RejectedFile): string {
   return reason === "size"
     ? `This file is ${formatBytes(file.size)}, which is over the ${MAX_LABEL} limit. Try a smaller copy.`
-    : "Not a PNG, JPEG, WebP, AVIF, HTML or MP4 file. Only these types can be converted here.";
+    : "Not a PNG, JPEG, WebP, AVIF, HEIC, HTML, MP4 or PDF file. Only these types can be converted here.";
 }
 
 /** Why a file was left out of the conversion, e.g. "Already PNG". */
 function skipReason(item: BatchItem, target: OutputFormat): string {
   if (item.info.format === target) return `Already ${FORMATS[target].label}`;
+  if (item.info.format === "heic" && target === "html") return "HEIC can't become HTML";
+  if (target === "pptx") return "Not a PDF";
+  if (item.info.format === "pdf") return "PDFs only become PowerPoint";
   return target === "mp3" ? "Not a video" : "Not an image";
 }
 
@@ -52,6 +56,7 @@ function skipReason(item: BatchItem, target: OutputFormat): string {
 const GRID_COLUMNS: Record<number, string> = {
   4: "grid-cols-2 sm:grid-cols-4",
   5: "grid-cols-2 sm:grid-cols-5",
+  6: "grid-cols-2 sm:grid-cols-3",
 };
 
 function plural(count: number, one: string, many: string) {
@@ -219,7 +224,7 @@ export default function ImageConverter() {
       <ProblemToast problems={problems} onDismiss={dismissProblems} />
       <div className="space-y-6">
         <Dropzone
-          accepted={["png", "jpg", "webp", "avif", "html", "mp4"]}
+          accepted={["png", "jpg", "webp", "avif", "heic", "heif", "html", "mp4", "pdf"]}
           multiple
           showErrors={false}
           onReject={handleReject}
@@ -252,6 +257,16 @@ export default function ImageConverter() {
                 </button>
               ))}
             </div>
+
+            {targets.includes("pptx") && (
+              <p className="mt-3 flex gap-2 rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
+                <span aria-hidden="true">ⓘ</span>
+                <span>
+                  <strong className="font-medium text-zinc-800">PowerPoint from a PDF:</strong>{" "}
+                  {PICTURE_SLIDES_NOTE}
+                </span>
+              </p>
+            )}
 
             {showQuality && (
               <div className={`mt-6 transition ${qualityOff ? "opacity-50" : ""}`}>
@@ -288,7 +303,9 @@ export default function ImageConverter() {
                 <p id={qualityHintId} className="mt-2 text-xs text-zinc-500">
                   {qualityOff
                     ? "Not used for PNG, which is always lossless."
-                    : "Applies to JPEG and WebP. PNG is always lossless."}
+                    : target === "pptx"
+                      ? "Sets the quality of the page pictures on the slides."
+                      : "Applies to JPEG and WebP, and to slides made from PDFs. PNG is always lossless."}
                 </p>
               </div>
             )}
@@ -426,7 +443,9 @@ function FileRow({
             FORMATS[info.format].label,
             info.format === "mp4"
               ? info.duration !== null && formatDuration(info.duration)
-              : info.format !== "html" && formatDimensions(info.width, info.height),
+              : info.format === "pdf"
+                ? `${info.pages} ${info.pages === 1 ? "page" : "pages"}`
+                : info.format !== "html" && formatDimensions(info.width, info.height),
             formatBytes(file.size),
           ]
             .filter(Boolean)

@@ -5,7 +5,15 @@
  * (inspectVideo) and by the MP3 worker (readSoundTrack).
  */
 
-import { ascii, boxesIn, childBox, readBytes, type Box } from "./convert-image";
+import {
+  ascii,
+  boxesIn,
+  childBox,
+  ftypBrands,
+  imageKindFromBrands,
+  readBytes,
+  type Box,
+} from "./convert-image";
 import { ConversionError } from "./formats";
 
 /** Video facts read from the file's structure, without decoding it. */
@@ -53,6 +61,13 @@ export async function inspectVideo(file: Blob): Promise<VideoInfo | null> {
   const head = await readBytes(file, 0, 12);
   if (ascii(head, 4, 4) !== "ftyp") return null;
   try {
+    // AVIF and HEIC pictures are the same file family. Some (bursts, animated
+    // AVIF) even contain a movie, so check the brands before treating it as video.
+    const ftypSize = head.getUint32(0);
+    if (ftypSize >= 8 && ftypSize <= 4096) {
+      const ftyp = await readBytes(file, 0, ftypSize);
+      if (imageKindFromBrands(ftypBrands(ftyp))) return null;
+    }
     const movie = await readMovie(file, false);
     if (!movie) return null;
     return { format: "mp4", duration: movie.duration, hasSound: movie.sound !== null };

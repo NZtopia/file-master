@@ -1,6 +1,6 @@
 /**
- * In-browser image conversion. Reads PNG, JPEG, WebP and AVIF; creates
- * PNG, JPEG and WebP (browsers can't create AVIF files).
+ * In-browser image conversion. Reads PNG, JPEG, WebP, AVIF and HEIC/HEIF;
+ * creates PNG, JPEG and WebP (browsers can't create AVIF or HEIC files).
  * Nothing is uploaded: decoding and encoding happen on the user's device.
  */
 
@@ -11,6 +11,7 @@ import {
   type ImageFormat,
   type ImageOutputFormat,
 } from "./formats";
+import { decodeHeic } from "./heic";
 
 /** Image facts read from the file's header, without decoding it. */
 export type ImageInfo = { format: ImageFormat; width: number; height: number };
@@ -19,7 +20,7 @@ export type ImageInfo = { format: ImageFormat; width: number; height: number };
  * Upper limit on image size. Decoding needs about 4 bytes per pixel and the
  * canvas needs as much again, so 50 MP is roughly 400 MB of memory.
  */
-const MAX_PIXELS = 50_000_000;
+export const MAX_PIXELS = 50_000_000;
 
 /** Quality range for the lossy formats (JPEG and WebP), as a percentage. */
 export const MIN_QUALITY = 10;
@@ -43,18 +44,18 @@ export const ascii = (view: DataView, start: number, length: number) =>
 
 /**
  * Works out the real format and the pixel size from the file's header.
- * Returns null for anything that isn't a readable PNG, JPEG, WebP or AVIF,
- * including a renamed non-image or a file whose header is damaged.
+ * Returns null for anything that isn't a readable PNG, JPEG, WebP, AVIF or
+ * HEIC, including a renamed non-image or a file whose header is damaged.
  */
 export async function inspectImage(file: File): Promise<ImageInfo | null> {
   const head = await readBytes(file, 0, 32);
   const byte = (i: number) => (i < head.byteLength ? head.getUint8(i) : -1);
 
-  // AVIF: an ISO media file ("ftyp" box first) branded as AVIF. Other
-  // files of this family (HEIC, MP4) are left out.
+  // AVIF and HEIC: ISO media files ("ftyp" box first), told apart by the
+  // brands they list. Other files of this family (MP4 videos) are left out.
   if (ascii(head, 4, 4) === "ftyp") {
-    const size = await avifSize(file);
-    return size && checked("avif", size.width, size.height);
+    const found = await isoImage(file);
+    return found && checked(found.format, found.width, found.height);
   }
 
   // PNG: 8-byte signature, then the IHDR chunk holding width and height.
@@ -132,7 +133,7 @@ async function jpegSize(file: File) {
   return null;
 }
 
-/** Upper bounds on how much of an AVIF file is read to find its size. */
+/** Upper bounds on how much of an AVIF or HEIC file is read to find its size. */
 const MAX_META_BYTES = 4 * 1024 * 1024;
 const MAX_MOOV_BYTES = 16 * 1024 * 1024;
 
@@ -165,11 +166,42 @@ export const childBox = (view: DataView, parent: Box, type: string, skip = 0) =>
   return null;
 };
 
+// Brands an ISO media file lists in its "ftyp" box say what it holds.
+const AVIF_BRANDS = new Set(["avif", "avis"]);
+/** HEIC (HEVC-coded HEIF): still photos, collections and bursts. */
+const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"]);
+/** Plain HEIF (no codec named). AVIF files list these too, so AVIF is checked first. */
+const HEIF_BRANDS = new Set(["mif1", "msf1"]);
+
+/** All brands in an "ftyp" box: the major brand, then the compatible ones. */
+export function ftypBrands(ftyp: DataView): string[] {
+  const [box] = boxesIn(ftyp, 0, ftyp.byteLength);
+  if (!box || box.type !== "ftyp") return [];
+  const brands: string[] = [];
+  // Major brand, minor version (skipped), then compatible brands.
+  for (let at = box.body; at + 4 <= box.end; at += at === box.body ? 8 : 4) {
+    brands.push(ascii(ftyp, at, 4));
+  }
+  return brands;
+}
+
 /**
- * Finds an AVIF's pixel size: the "ispe" property of its primary image,
- * or for an animation without one, the size of its video track.
+ * Which kind of picture an ISO media file is, judged by its brands:
+ * "avif", "heic" (which includes .heif files), or null for anything else,
+ * such as an MP4 or MOV video.
  */
-async function avifSize(file: File) {
+export function imageKindFromBrands(brands: string[]): "avif" | "heic" | null {
+  if (brands.some((b) => AVIF_BRANDS.has(b))) return "avif";
+  if (brands.some((b) => HEIC_BRANDS.has(b) || HEIF_BRANDS.has(b))) return "heic";
+  return null;
+}
+
+/**
+ * Finds whether an ISO media file is an AVIF or HEIC picture, and its pixel
+ * size: the "ispe" property of its primary image, or for an animation or
+ * burst without one, the size of its video track.
+ */
+async function isoImage(file: File): Promise<{ format: "avif" | "heic"; width: number; height: number } | null> {
   try {
     // Walk the top-level boxes reading only their 8–16 byte headers (the
     // image data box can be huge), and load just the small ones needed.
@@ -191,32 +223,22 @@ async function avifSize(file: File) {
 
       if (type === "ftyp" && size <= 4096) {
         ftyp = await readBytes(file, offset, size);
-        // Not an AVIF (e.g. an MP4 video): stop before reading the rest.
-        if (!isAvifBrand(ftyp)) return null;
+        // Not a picture (e.g. an MP4 video): stop before reading the rest.
+        if (!imageKindFromBrands(ftypBrands(ftyp))) return null;
       }
       if (type === "meta" && size <= MAX_META_BYTES) meta = await readBytes(file, offset, size);
       if (type === "moov" && size <= MAX_MOOV_BYTES) moov = await readBytes(file, offset, size);
       offset += size;
     }
 
-    if (!ftyp || !isAvifBrand(ftyp)) return null;
-    return (meta && primaryImageSize(meta)) ?? (moov && trackSize(moov)) ?? null;
+    const format = ftyp && imageKindFromBrands(ftypBrands(ftyp));
+    if (!format) return null;
+    const size = (meta && primaryImageSize(meta)) ?? (moov && trackSize(moov)) ?? null;
+    return size && { format, ...size };
   } catch {
     // A box pointing past its own end, or similar damage.
     return null;
   }
-}
-
-/** Whether the "ftyp" box lists AVIF (still) or AVIS (animated). */
-function isAvifBrand(ftyp: DataView) {
-  const [box] = boxesIn(ftyp, 0, ftyp.byteLength);
-  if (!box) return false;
-  // Major brand, minor version, then compatible brands.
-  for (let at = box.body; at + 4 <= box.end; at += at === box.body ? 8 : 4) {
-    const brand = ascii(ftyp, at, 4);
-    if (brand === "avif" || brand === "avis") return true;
-  }
-  return false;
 }
 
 function primaryImageSize(view: DataView) {
@@ -341,13 +363,20 @@ export async function convertImage(
 
   let bitmap: ImageBitmap;
   try {
-    // Applies EXIF orientation, so phone photos come out the right way up.
-    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    bitmap =
+      info.format === "heic"
+        ? // Most browsers can't read HEIC, so it's decoded on the device in a
+          // background worker (rotation stored in the photo is applied there).
+          await decodeHeic(file)
+        : // Applies EXIF orientation, so phone photos come out the right way up.
+          await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
     throw new ConversionError(
       info.format === "avif"
         ? "We couldn't open this AVIF image. Your browser may not support AVIF (try a recent Chrome, Edge, Firefox or Safari), or the file may be damaged."
-        : "We couldn't read this image. It may be damaged or only partly downloaded.",
+        : info.format === "heic"
+          ? "We couldn't open this HEIC photo. It may be damaged or only partly copied. If it opens on your phone, try sharing it again, or export it as JPEG from Photos."
+          : "We couldn't read this image. It may be damaged or only partly downloaded.",
     );
   }
 
