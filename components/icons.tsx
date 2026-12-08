@@ -81,6 +81,16 @@ export function CombineIcon(props: IconProps) {
   );
 }
 
+export function PdfEditorIcon(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5" />
+      <path d="M13 3l5 5h-5z" />
+      <path d="M14.5 20.5l.6-2.6 5-5a1.4 1.4 0 0 1 2 2l-5 5z" />
+    </Base>
+  );
+}
+
 export function ArrowRightIcon(props: IconProps) {
   return (
     <Base {...props}>

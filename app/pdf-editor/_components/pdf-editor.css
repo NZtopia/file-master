@@ -1,0 +1,24 @@
+/* Invisible text over each page, so text can be selected and copied. */
+.pdf-editor-text span {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  transform-origin: 0 0;
+  line-height: 1;
+  font-family: sans-serif;
+  cursor: text;
+}
+.pdf-editor-text span::selection {
+  background: rgb(59 78 245 / 0.28);
+}
+
+/* Search matches. */
+.pdf-editor-hit {
+  background: rgb(250 204 21 / 0.45);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.pdf-editor-hit-active {
+  background: rgb(249 115 22 / 0.55);
+  outline: 2px solid rgb(234 88 12);
+}

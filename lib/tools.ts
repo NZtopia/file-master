@@ -1,4 +1,4 @@
-export type ToolIcon = "convert" | "annotate" | "image" | "combine";
+export type ToolIcon = "convert" | "annotate" | "image" | "combine" | "pdf";
 
 export type Tool = {
   slug: string;
@@ -54,6 +54,17 @@ export const tools: Tool[] = [
     description:
       "Gather notes, instructions and documents into one tidy PDF or one text file you can hand to an AI.",
     tagline: "Merge several files into one PDF or one text file.",
+    inNav: true,
+  },
+  {
+    slug: "pdf-editor",
+    name: "Edit PDF",
+    href: "/pdf-editor",
+    icon: "pdf",
+    description:
+      "Rearrange, rotate, delete and add pages, split a PDF apart, search it and protect it with a password.",
+    tagline: "Organise, search and protect your PDFs.",
+    badge: "New",
     inNav: true,
   },
 ];

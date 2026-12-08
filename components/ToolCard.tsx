@@ -6,6 +6,7 @@ import {
   CombineIcon,
   ConvertIcon,
   ImageToolsIcon,
+  PdfEditorIcon,
 } from "./icons";
 
 const icons: Record<ToolIcon, typeof ConvertIcon> = {
@@ -13,6 +14,7 @@ const icons: Record<ToolIcon, typeof ConvertIcon> = {
   annotate: AnnotateIcon,
   image: ImageToolsIcon,
   combine: CombineIcon,
+  pdf: PdfEditorIcon,
 };
 
 export default function ToolCard({ tool }: { tool: Tool }) {

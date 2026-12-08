@@ -17,10 +17,10 @@ export default function Home() {
             Pick a tool
           </h1>
           <p className="mt-2 text-zinc-500">
-            Four jobs, one workspace. Start with whichever matches what you are
+            Five jobs, one workspace. Start with whichever matches what you are
             holding.
           </p>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {tools.map((tool) => (
               <ToolCard key={tool.slug} tool={tool} />
             ))}
